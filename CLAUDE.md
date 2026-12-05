@@ -2,6 +2,13 @@
 
 Hackathon entry for "Go beyond your stack" (brief: `docs/CHALLENGE.md`). Deadline: Wed 9 Dec 2026, 09:00 CET.
 
+## How it's scored — optimise every choice for these
+1. All five core capabilities working in the demo video (profile, gap analysis, learning path,
+   progress check, agent feature).
+2. Idiomatic code in the stack (Python): typed, Pydantic models, small modules, pytest, ruff.
+3. An agent feature that holds up, even when an LLM call fails: every LLM call has a tested
+   rule-based fallback, and the UI says when the fallback was used.
+
 ## Hard rules
 - Stack is **Python** (FastAPI, SQLite, Jinja2). No other languages for app code.
 - Never commit secrets. LLM keys come from environment variables only.
