@@ -35,45 +35,29 @@ The first command should list the commits for that decision. The second should s
 
 | | |
 |---|---|
-| Stack you built in | |
-| Interface (API, CLI, UI, other) | |
-| Coding agent(s) and model(s) | |
-| LLM used in the agent feature | |
+| Stack you built in | Python (FastAPI, SQLite, Jinja2) |
+| Interface (API, CLI, UI, other) | JSON API + server-rendered web UI |
+| Coding agent(s) and model(s) | Claude Code, Claude Opus 5.5 |
+| LLM used in the agent feature | Claude (Anthropic API) |
 | Extensions built, if any | |
 
 ## Decisions
 
 Copy the block below once per decision.
 
-### D1. Title of the decision
+### D1. Python with FastAPI, SQLite and a server-rendered UI
 
-- **When:** day 1, 2, 3, 4 or 5
-- **Area:** for example architecture, data, testing, tooling, interface, agent setup
-- **Context:** what problem or question you faced
-- **Options considered:** the alternatives you weighed, at least two
-- **Choice:** what you went with
-- **Why:** the reasons, including trade-offs you accepted
-- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
-- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
-- **Looking back:** would you decide the same way? What would you change with more time?
+- **When:** day 2
+- **Area:** architecture
+- **Context:** home stack is PHP; allowed "close" stacks are TypeScript (Node.js) and Python. Need an API plus something that demos well in 3 minutes.
+- **Options considered:** TypeScript + Fastify + React; Python + Django; Python + FastAPI + Jinja2 templates.
+- **Choice:** Python 3.12+, FastAPI, SQLite (stdlib `sqlite3`), Jinja2 templates on the same app. `skills.json` loaded into an in-memory graph at startup.
+- **Why:** FastAPI + Pydantic gives typed, idiomatic Python with little boilerplate; server-rendered pages avoid a separate frontend build. SQLite needs no setup for judges. Trade-off: less interactive UI than a SPA.
+- **Agent's role:** I picked the stack; the agent proposed the layout and wrote the skeleton and graph loader. It caught that a parent (MS 365) appears after its child in `skills.json`, so the loader indexes before linking.
+- **Commits:** 
+- **Looking back:** 
 
 ---
-
-### Example
-
-*Delete this example before you submit.*
-
-### D1. Use one shared formatter config instead of editor defaults
-
-- **When:** day 1
-- **Area:** tooling
-- **Context:** files written by the agent and by me were formatted differently, which made diffs noisy.
-- **Options considered:** rely on editor defaults; add a formatter with a config file in the repo.
-- **Choice:** a formatter with a config file, run before every commit.
-- **Why:** clean diffs make the agent's changes easier to review. Trade-off: one extra setup step.
-- **Agent's role:** I asked the agent to add the config and reformat the repo, then checked that only whitespace changed.
-- **Commits:** `a1b2c3d`, `e4f5a6b`
-- **Looking back:** same choice. I'd set it up before the first commit next time.
 
 ## Anything else
 
