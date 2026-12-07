@@ -9,6 +9,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from beyond_path.advisor import DEFAULT_MODEL, ClaudeAdvisor, SkillAdvisor
+from beyond_path.advisor_cache import CachedAdvisor
 from beyond_path.gap import analyze
 from beyond_path.goals import GoalCatalog
 from beyond_path.inference import load_rules
@@ -29,6 +30,7 @@ class GapRequest(BaseModel):
     skills: list[ProfileSkill] = Field(default_factory=list, max_length=100)
     added: list[int] = Field(default_factory=list, description="Skill ids the user adds")
     removed: list[int] = Field(default_factory=list, description="Skill ids the user removes")
+    refresh_ai: bool = Field(False, description="Ask the LLM again instead of reusing its answer")
 
 
 def create_app(
@@ -42,8 +44,8 @@ def create_app(
     app.state.graph = graph
     app.state.catalog = GoalCatalog.from_file(goals_file)
     app.state.rules = load_rules(RULES_FILE)
-    app.state.advisor = advisor or ClaudeAdvisor(
-        graph, model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL)
+    app.state.advisor = CachedAdvisor(
+        advisor or ClaudeAdvisor(graph, model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL))
     )
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -73,6 +75,8 @@ def create_app(
         ids = {*body.added, *body.removed, *(s.skill_id for s in body.skills if s.skill_id)}
         if unknown := sorted(ids - state.graph.skills.keys()):
             raise HTTPException(422, detail=f"Unknown skill ids: {unknown}")
+        if body.refresh_ai:
+            state.advisor.forget(body.goal, body.skills)
         return analyze(
             body.goal,
             body.skills,

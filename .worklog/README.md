@@ -101,6 +101,20 @@ Copy the block below once per decision.
 
 ---
 
+### D5. Keep AI suggestions stable until the goal or profile changes
+
+- **When:** day 4
+- **Area:** agent setup, architecture
+- **Context:** running the same analysis twice gave a different third AI suggestion (JWT, then SQLite). Current Claude models don't accept temperature 0, and a learning path that shifts on every click would break progress tracking.
+- **Options considered:** (1) accept the variation; (2) cache the AI answer per goal and profile, with a manual refresh; (3) drop AI suggestions from the path entirely.
+- **Choice:** option 2. An in-memory LRU cache wraps the advisor, keyed by the goal text and the profile (skill, level, years). Failures are never cached. A "Refresh AI suggestions" link asks for a fresh answer on purpose.
+- **Why:** same input gives the same path, repeat clicks are instant and cost nothing, and a real change (new skill, new goal) still gets a new answer. Trade-off: the cache is per process and resets on restart; storing the answer with the saved profile comes with profile storage (D6).
+- **Agent's role:** I noticed the different third suggestion on a repeat run and asked whether responses were the same; the agent explained the non-determinism and proposed the cache with refresh.
+- **Commits:** 
+- **Looking back:** 
+
+---
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

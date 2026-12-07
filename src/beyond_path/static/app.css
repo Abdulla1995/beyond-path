@@ -139,3 +139,5 @@ td.actions .link { font-size: 13px; margin-right: 8px; }
 .loading { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .loading { animation: none; } }
+
+.ai-line { font-size: 13px; }

@@ -237,6 +237,12 @@ function renderGap(report) {
   }
   const count = (status) => report.items.filter((i) => i.status === status).length;
   $("gap-result").replaceChildren(...[
+    report.advisor === "used"
+      ? el("p", { class: "summary ai-line" },
+          "AI suggestions stay the same until you change your goal or skills. ",
+          el("button", { type: "button", class: "link", onclick: () => analyze({ refreshAi: true }) },
+            "Refresh AI suggestions"))
+      : null,
     el("p", { class: "summary" },
       `${count("missing")} to learn · ${count("below_level")} to level up · ` +
       `${count("likely_known")} likely known · ${count("has")} you already have`),
@@ -294,7 +300,7 @@ function restoreSkill(skillId) {
   analyze();
 }
 
-async function analyze() {
+async function analyze({ refreshAi = false } = {}) {
   const goal = $("goal").value.trim();
   if (!goal) return banner("warn", "Enter a goal first.");
   $("analyze").disabled = true;
@@ -312,6 +318,7 @@ async function analyze() {
         skills: profile.skills,
         added: [...goalEdits.added],
         removed: [...goalEdits.removed],
+        refresh_ai: refreshAi,
       }),
     });
     renderGap(report);
@@ -340,4 +347,4 @@ const goalPicker = createPicker($("goal-picker"), {
   },
 });
 
-$("analyze").addEventListener("click", analyze);
+$("analyze").addEventListener("click", () => analyze());
