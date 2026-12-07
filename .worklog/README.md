@@ -54,7 +54,7 @@ Copy the block below once per decision.
 - **Choice:** Python 3.12+, FastAPI, SQLite (stdlib `sqlite3`), Jinja2 templates on the same app. `skills.json` loaded into an in-memory graph at startup.
 - **Why:** FastAPI + Pydantic gives typed, idiomatic Python with little boilerplate; server-rendered pages avoid a separate frontend build. SQLite needs no setup for judges. Trade-off: less interactive UI than a SPA.
 - **Agent's role:** I picked the stack; the agent proposed the layout and wrote the skeleton and graph loader. It caught that a parent (MS 365) appears after its child in `skills.json`, so the loader indexes before linking.
-- **Commits:** 
+- **Commits:** `50ea528`
 - **Looking back:** 
 
 ---
@@ -68,6 +68,34 @@ Copy the block below once per decision.
 - **Choice:** option 3. `goals.json` maps each goal to skill ids from the graph; the LLM proposes extra skills the user can accept or remove.
 - **Why:** gap analysis keeps working when the LLM fails (a scoring criterion); templates make results predictable and testable; the LLM adds value for goals no template covers. LLM output is validated with Pydantic and unknown skill ids are dropped, so it can't invent skills. Off-graph goals (e.g. "Chief Accountant") get a clear "outside our skill graph" message, never an invented path; skills the user added manually are kept and the response says the goal wasn't recognised. "New stack" goals ("learn Go") need no template: the named skill and its parents from the graph become the requirement, so they also work without the LLM. Trade-off: templates are hand-written and only cover goals we prepare.
 - **Agent's role:** the agent proposed the three options; I chose the hybrid because the app must work without the LLM. Testing in the browser, I found that a stack goal ("Lern Go lang") failed without the LLM, an unrecognised goal looked "in scope", and a missing API key crashed the app instead of falling back; I had the agent fix all three and add tests for each.
+- **Commits:** `e110ccf`
+- **Looking back:** 
+
+---
+
+### D3. Skill input: search with suggestions, fuzzy match for typos, LLM on request
+
+- **When:** day 4
+- **Area:** interface, data, agent setup
+- **Context:** users type skill names freely ("posgre", "k8s", "Rust"). Gap analysis needs graph ids, and the brief says skills can be added beyond the graph.
+- **Options considered:** (1) dropdown of graph skills only; (2) free text only; (3) search box suggesting graph skills, with custom skills as a fallback.
+- **Choice:** option 3. Rules rank suggestions (exact → alias → prefix → substring → fuzzy). An "Ask AI" action lets the LLM map descriptions ("frontend framework by facebook") to one graph id. Unmatched names are saved as custom skills marked "not in graph".
+- **Why:** picking from suggestions keeps data clean for gap analysis; typos and common aliases work without the LLM; the LLM is called only when the user asks, so typing stays fast and free, and its answer must be a graph id or it's ignored. Trade-off: custom skills don't take part in the gap analysis.
+- **Agent's role:** I chose the hybrid input and asked for a UI to drive all operations; the agent built the search, the "Ask AI" path and the page.
+- **Commits:** 
+- **Looking back:** 
+
+---
+
+### D4. Infer "likely known" skills instead of asking users to learn what they already know
+
+- **When:** day 4
+- **Area:** data, agent setup
+- **Context:** a PHP developer with 5 years was told to "learn" REST API and Git. Gap analysis compared exact skill ids, and the skill graph has no "PHP implies REST API" link.
+- **Options considered:** (1) exact matching only; (2) treat inferred skills as known; (3) mark them "likely known" and let the user confirm, using rules first and the LLM on top.
+- **Choice:** option 3. Three sources, in order: the graph (knowing a child implies its parent one level lower, e.g. Laravel → PHP); a hand-written `transfer_rules.json` (e.g. a backend language at intermediate+ for 2+ years implies REST API, Git, SQL); and the LLM, which can add personalised guesses from the whole profile. Every row has an "I know this" button that moves the skill into the profile.
+- **Why:** the path stops looking naive for experienced developers, which is the whole audience of "go beyond your stack". Inferences are shown, never silently assumed, so a wrong guess costs one click. Rules keep it working when the LLM fails. Umbrella nodes in the graph (Mobile, DevOps, QA, AI, …) are areas, not steps: they are filtered from templates, rules and LLM output and shown as context instead, so nobody is told to "learn Mobile". Trade-off: the rules are coarse and hand-written.
+- **Agent's role:** I spotted the problem in the UI (REST API "to learn" for a PHP developer) and asked whether it was the missing LLM key; the agent explained it wasn't, proposed the three sources and built them.
 - **Commits:** 
 - **Looking back:** 
 

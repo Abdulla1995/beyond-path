@@ -27,7 +27,9 @@ PYTHON, FASTAPI, POSTGRES, REDIS, LINUX = 75, 430, 14, 19, 204
 
 
 class FailingAdvisor:
-    def suggest(self, goal: str, template: GoalTemplate | None) -> GoalSuggestion:
+    def suggest(
+        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+    ) -> GoalSuggestion:
         raise AdvisorError("LLM down")
 
 
@@ -35,7 +37,9 @@ class StubAdvisor:
     def __init__(self, suggestion: GoalSuggestion) -> None:
         self.suggestion = suggestion
 
-    def suggest(self, goal: str, template: GoalTemplate | None) -> GoalSuggestion:
+    def suggest(
+        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+    ) -> GoalSuggestion:
         return self.suggestion
 
 
@@ -151,7 +155,7 @@ def _client_raising(exc: Exception) -> SimpleNamespace:
 def test_claude_advisor_wraps_sdk_errors(graph) -> None:
     advisor = ClaudeAdvisor(graph, client=_client_raising(anthropic.AnthropicError("timeout")))
     with pytest.raises(AdvisorError):
-        advisor.suggest("Data engineer", None)
+        advisor.suggest("Data engineer", None, [])
 
 
 def test_claude_advisor_treats_refusal_as_failure(graph) -> None:
@@ -160,7 +164,7 @@ def test_claude_advisor_treats_refusal_as_failure(graph) -> None:
         beta=SimpleNamespace(messages=SimpleNamespace(parse=lambda **_: response))
     )
     with pytest.raises(AdvisorError):
-        ClaudeAdvisor(graph, client=client).suggest("Data engineer", None)
+        ClaudeAdvisor(graph, client=client).suggest("Data engineer", None, [])
 
 
 def test_gap_api_reports_fallback() -> None:
@@ -197,7 +201,7 @@ def test_claude_advisor_without_credentials_falls_back(graph, monkeypatch) -> No
         monkeypatch.delenv(var, raising=False)
     client = anthropic.Anthropic(api_key=None, max_retries=0)
     with pytest.raises(AdvisorError):
-        ClaudeAdvisor(graph, client=client).suggest("Data engineer", None)
+        ClaudeAdvisor(graph, client=client).suggest("Data engineer", None, [])
 
 
 @pytest.mark.parametrize(
@@ -206,7 +210,7 @@ def test_claude_advisor_without_credentials_falls_back(graph, monkeypatch) -> No
         ("Lern Go lang", ["Golang"]),
         ("learn kotln", ["Android", "Kotlin"]),
         ("move to Angular", ["JavaScript", "TypeScript", "Angular"]),
-        ("I want k8s skills", ["DevOps", "Kubernetes"]),
+        ("I want k8s skills", ["Kubernetes"]),
         ("switch to C#", [".NET", "C#"]),
     ],
 )
@@ -252,3 +256,84 @@ def test_llm_skills_ignored_when_it_says_out_of_scope(graph, catalog) -> None:
     assert not report.in_scope
     assert report.items == []
     assert report.message.endswith("Not a tech role.")
+
+
+def test_removed_skills_are_reported_as_skipped(graph, catalog, php_dev) -> None:
+    report = analyze(
+        "Backend Python developer",
+        php_dev,
+        graph=graph,
+        catalog=catalog,
+        advisor=FailingAdvisor(),
+        added=[LINUX],
+        removed=[PYTHON, LINUX, 999],
+    )
+    assert PYTHON not in {i.skill_id for i in report.items}
+    skipped = {s.name: s.core for s in report.skipped}
+    assert skipped == {"Python": True, "Linux": False}
+
+
+def test_gap_api_returns_core_flag_for_skipped() -> None:
+    client = TestClient(create_app(advisor=FailingAdvisor()))
+    body = client.post(
+        "/api/gap-analysis", json={"goal": "Backend Python developer", "removed": [PYTHON]}
+    ).json()
+    assert body["skipped"] == [
+        {"skill_id": PYTHON, "name": "Python", "source": "template", "core": True}
+    ]
+
+
+def test_templates_never_list_umbrella_areas(graph, catalog) -> None:
+    assert not [
+        (t.id, r.skill_id) for t in catalog.templates for r in t.skills if graph.is_area(r.skill_id)
+    ]
+
+
+def test_flutter_goal_reports_area_not_mobile_step(graph, catalog) -> None:
+    report = analyze(
+        "Mobile Flutter developer", [], graph=graph, catalog=catalog, advisor=FailingAdvisor()
+    )
+    assert report.area == "Mobile"
+    assert "Mobile" not in {i.name for i in report.items}
+
+
+def test_area_goal_becomes_its_skills(graph, catalog) -> None:
+    report = analyze("learn mobile", [], graph=graph, catalog=catalog, advisor=FailingAdvisor())
+    assert report.area == "Mobile"
+    assert [i.name for i in report.items] == ["Firebase"]
+
+
+def test_llm_cannot_suggest_areas(graph, catalog) -> None:
+    advisor = StubAdvisor(
+        GoalSuggestion(
+            in_scope=True,
+            reason="ok",
+            skills=[
+                SuggestedSkill(skill_id=388, min_level=Level.BEGINNER, reason="Mobile"),
+                SuggestedSkill(skill_id=LINUX, min_level=Level.BEGINNER, reason="Linux"),
+            ],
+        )
+    )
+    report = analyze("Backend Python developer", [], graph=graph, catalog=catalog, advisor=advisor)
+    names = {i.name for i in report.items}
+    assert "Mobile" not in names
+    assert "Linux" in names
+
+
+def test_claude_advisor_caps_and_clips_long_answers(graph) -> None:
+    answer = GoalSuggestion(
+        in_scope=True,
+        reason="x" * 500,
+        skills=[
+            SuggestedSkill(skill_id=i, min_level=Level.BEGINNER, reason="y" * 300)
+            for i in (13, 19, 204, 97, 88)
+        ],
+    )
+    response = SimpleNamespace(stop_reason="end_turn", parsed_output=answer)
+    client = SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(parse=lambda **_: response))
+    )
+    result = ClaudeAdvisor(graph, client=client).suggest("Data engineer", None, [])
+    assert len(result.skills) == 3
+    assert len(result.reason) == 200
+    assert all(len(s.reason) == 200 for s in result.skills)

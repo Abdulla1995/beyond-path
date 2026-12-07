@@ -32,6 +32,9 @@ ALIASES: dict[str, str] = {
     "spring": "Spring Boot",
 }
 
+# Umbrella categories in skills.json (Mobile, DevOps, QA, ...): context, never a learning step (D4).
+AREA_IDS: frozenset[int] = frozenset({60, 78, 177, 386, 388, 505, 743, 1336})
+
 # Skill names contain ".", "#" and "+", so \b alone is not a safe word boundary.
 _BEFORE = r"(?<![\w.#+])"
 _AFTER = r"(?![\w#+])"
@@ -62,6 +65,14 @@ class SkillGraph:
 
     def get(self, skill_id: int) -> Skill:
         return self.skills[skill_id]
+
+    def is_area(self, skill_id: int) -> bool:
+        return skill_id in AREA_IDS
+
+    def area_of(self, skill_id: int) -> Skill | None:
+        """The umbrella area a skill belongs to, if any (the skill itself counts)."""
+        chain = [self.skills[skill_id], *self.ancestors(skill_id)]
+        return next((s for s in chain if self.is_area(s.id)), None)
 
     def find_by_name(self, name: str) -> Skill | None:
         wanted = name.casefold()

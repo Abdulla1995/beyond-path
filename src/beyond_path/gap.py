@@ -1,7 +1,10 @@
-"""Gap analysis: profile + goal → skills that are missing or below level (see D2)."""
+"""Gap analysis: profile + goal → skills that are missing or below level (see D2, D4)."""
+
+from collections.abc import Sequence
 
 from beyond_path.advisor import AdvisorError, SkillAdvisor
 from beyond_path.goals import GoalCatalog, stack_goal
+from beyond_path.inference import Inferred, TransferRule, infer_known
 from beyond_path.models import (
     AdvisorStatus,
     GapItem,
@@ -10,6 +13,7 @@ from beyond_path.models import (
     Level,
     ProfileSkill,
     RequiredSkill,
+    SkippedSkill,
     Source,
 )
 from beyond_path.skill_graph import SkillGraph
@@ -24,8 +28,9 @@ def analyze(
     graph: SkillGraph,
     catalog: GoalCatalog,
     advisor: SkillAdvisor,
-    added: list[int] = (),
-    removed: list[int] = (),
+    rules: Sequence[TransferRule] = (),
+    added: Sequence[int] = (),
+    removed: Sequence[int] = (),
 ) -> GapReport:
     # Role templates first, then a "new stack" goal named in the text (see D2).
     template = catalog.match(goal) or stack_goal(goal, graph)
@@ -33,20 +38,27 @@ def analyze(
     if template:
         required |= {r.skill_id: (r, Source.TEMPLATE) for r in template.skills}
 
+    inferred = infer_known(profile, graph, list(rules))
+    in_profile = {p.skill_id for p in profile}
+
     advisor_status = AdvisorStatus.USED
     reason = "Pick a goal from the list or add skills manually."
     try:
-        suggestion = advisor.suggest(goal, template)
+        suggestion = advisor.suggest(goal, template, profile)
     except AdvisorError:
         advisor_status = AdvisorStatus.UNAVAILABLE
     else:
         if template or suggestion.in_scope:
             # The LLM may only add skills that exist in the graph; anything else is dropped.
             for s in suggestion.skills:
-                if s.skill_id in graph.skills and s.skill_id not in required:
+                if _learnable(s.skill_id, graph) and s.skill_id not in required:
                     required[s.skill_id] = (RequiredSkill(**s.model_dump()), Source.AI)
         else:
             reason = suggestion.reason
+        # LLM guesses only fill gaps the rules left; rules stay the predictable baseline.
+        for k in suggestion.likely_known:
+            if _learnable(k.skill_id, graph) and k.skill_id not in in_profile:
+                inferred.setdefault(k.skill_id, Inferred(k.level, f"AI: {k.reason}"))
 
     # The goal counts as recognised only if a template or the LLM produced skills for it.
     in_scope = bool(required)
@@ -56,8 +68,12 @@ def analyze(
                 RequiredSkill(skill_id=skill_id, min_level=Level.INTERMEDIATE),
                 Source.USER,
             )
-    for skill_id in removed:
-        required.pop(skill_id, None)
+    # Removed skills are kept as "skipped" so the user can see and restore them.
+    skipped = [
+        SkippedSkill(skill_id=skill_id, name=graph.get(skill_id).name, source=entry[1])
+        for skill_id in removed
+        if (entry := required.pop(skill_id, None))
+    ]
 
     message = None
     if not in_scope:
@@ -66,23 +82,40 @@ def analyze(
 
     levels = {p.skill_id: p.level for p in profile if p.skill_id is not None}
     items = [
-        _gap_item(req, source, levels.get(skill_id), graph)
+        _gap_item(req, source, levels.get(skill_id), inferred.get(skill_id), graph)
         for skill_id, (req, source) in required.items()
     ]
     return GapReport(
         goal=goal,
         matched_template=template.title if template else None,
+        area=template.area if template else None,
         in_scope=in_scope,
         message=message,
         advisor=advisor_status,
         items=items,
+        skipped=skipped,
     )
 
 
+def _learnable(skill_id: int, graph: SkillGraph) -> bool:
+    """A graph skill that can be a learning step: not unknown, not an umbrella area (D4)."""
+    return skill_id in graph.skills and not graph.is_area(skill_id)
+
+
 def _gap_item(
-    req: RequiredSkill, source: Source, current: Level | None, graph: SkillGraph
+    req: RequiredSkill,
+    source: Source,
+    current: Level | None,
+    guess: Inferred | None,
+    graph: SkillGraph,
 ) -> GapItem:
-    if current is None:
+    note = None
+    if current is None and guess is not None:
+        # An inferred level is shown for the user to confirm, never counted as "has".
+        current, note = guess.level, guess.reason
+        enough = current.rank >= req.min_level.rank
+        status = GapStatus.LIKELY_KNOWN if enough else GapStatus.BELOW_LEVEL
+    elif current is None:
         status = GapStatus.MISSING
     elif current.rank < req.min_level.rank:
         status = GapStatus.BELOW_LEVEL
@@ -95,4 +128,5 @@ def _gap_item(
         current_level=current,
         status=status,
         source=source,
+        note=note,
     )

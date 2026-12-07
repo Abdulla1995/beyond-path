@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BeyondPath</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='app.css') }}">
+</head>
+<body>
+<header class="top">
+  <h1>BeyondPath</h1>
+  <p>Find your gaps and the path into a new stack.</p>
+</header>
+
+<main>
+  <section class="card" aria-labelledby="profile-h">
+    <h2 id="profile-h">1. Your profile</h2>
+    <div class="row">
+      <label>Name <input id="name" autocomplete="off" maxlength="60" placeholder="Maria"></label>
+      <label class="narrow">Total experience
+        <span class="suffix"><input id="total-years" type="number" min="0" max="50" value="0"> yrs</span>
+      </label>
+    </div>
+    <label for="goal">Goal: a role, a project or a new stack</label>
+    <p class="hint" id="goal-hint">Start typing to pick a ready-made goal, or write your own (e.g. “learn Go”).</p>
+    <div class="picker goal-box">
+      <input id="goal" aria-describedby="goal-hint" maxlength="200" autocomplete="off" role="combobox" aria-expanded="false"
+             placeholder="Backend Python developer, learn Go, …">
+      <ul id="goal-options" class="suggestions" role="listbox" hidden></ul>
+    </div>
+    <script id="goal-titles" type="application/json">{{ goals | map(attribute="title") | list | tojson }}</script>
+
+    <h3>Add your current skills</h3>
+    <div class="row add-skill">
+      <div class="picker" id="skill-picker"></div>
+      <select id="skill-level" aria-label="Level">
+        {% for level in levels %}<option value="{{ level.value }}">{{ level.value }}</option>{% endfor %}
+      </select>
+      <span class="suffix"><input id="skill-years" type="number" min="0" max="40" step="0.5" value="1" aria-label="Years"> yrs</span>
+      <button id="add-skill" type="button">Add</button>
+    </div>
+    <p id="skill-error" class="error" hidden></p>
+
+    <h3>Your skills</h3>
+    <ul id="skills" class="skill-list"><li class="empty">No skills yet.</li></ul>
+  </section>
+
+  <section class="card" aria-labelledby="gap-h">
+    <h2 id="gap-h">2. Gap analysis</h2>
+    <button id="analyze" type="button" class="primary">Analyze gaps</button>
+    <div id="gap-banner" class="banner" hidden></div>
+    <div id="gap-result"></div>
+    <div id="gap-add" hidden>
+      <h3>Want to learn something else too?</h3>
+      <p class="hint">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
+      <div class="picker" id="goal-picker"></div>
+    </div>
+  </section>
+</main>
+
+<script src="{{ url_for('static', path='app.js') }}" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+[
+  {
+    "id": "backend",
+    "label": "backend development",
+    "when_any": [1, 4, 33, 49, 52, 56, 57, 58, 75, 80, 91, 104, 156, 163, 430],
+    "min_level": "intermediate",
+    "min_years": 2,
+    "implies": [
+      {"skill_id": 377, "level": "intermediate"},
+      {"skill_id": 221, "level": "intermediate"},
+      {"skill_id": 233, "level": "intermediate"},
+      {"skill_id": 256, "level": "intermediate"},
+      {"skill_id": 92, "level": "beginner"}
+    ]
+  },
+  {
+    "id": "frontend",
+    "label": "frontend development",
+    "when_any": [7, 9, 10, 26, 113, 181],
+    "min_level": "intermediate",
+    "min_years": 2,
+    "implies": [
+      {"skill_id": 21, "level": "intermediate"},
+      {"skill_id": 22, "level": "intermediate"},
+      {"skill_id": 233, "level": "intermediate"},
+      {"skill_id": 256, "level": "intermediate"},
+      {"skill_id": 377, "level": "beginner"}
+    ]
+  },
+  {
+    "id": "mobile",
+    "label": "mobile development",
+    "when_any": [41, 42, 110, 111, 124, 186],
+    "min_level": "intermediate",
+    "min_years": 2,
+    "implies": [
+      {"skill_id": 233, "level": "intermediate"},
+      {"skill_id": 377, "level": "beginner"}
+    ]
+  },
+  {
+    "id": "devops",
+    "label": "DevOps work",
+    "when_any": [13, 88, 152, 177, 1183],
+    "min_level": "intermediate",
+    "min_years": 2,
+    "implies": [
+      {"skill_id": 204, "level": "intermediate"},
+      {"skill_id": 97, "level": "beginner"},
+      {"skill_id": 233, "level": "intermediate"}
+    ]
+  }
+]

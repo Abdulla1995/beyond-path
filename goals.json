@@ -86,6 +86,7 @@
   {
     "id": "devops",
     "title": "DevOps engineer",
+    "area": "DevOps",
     "aliases": ["devops", "sre", "platform engineer", "cloud engineer"],
     "skills": [
       {"skill_id": 204, "min_level": "advanced"},
@@ -100,11 +101,11 @@
   {
     "id": "mobile-flutter",
     "title": "Mobile Flutter developer",
+    "area": "Mobile",
     "aliases": ["flutter developer", "dart developer", "mobile developer"],
     "skills": [
       {"skill_id": 186, "min_level": "advanced"},
       {"skill_id": 42, "min_level": "advanced"},
-      {"skill_id": 388, "min_level": "intermediate"},
       {"skill_id": 139, "min_level": "intermediate"},
       {"skill_id": 377, "min_level": "intermediate"},
       {"skill_id": 233, "min_level": "intermediate"}
@@ -113,6 +114,7 @@
   {
     "id": "ai-engineer",
     "title": "AI engineer",
+    "area": "AI",
     "aliases": ["llm engineer", "ai developer", "genai engineer"],
     "skills": [
       {"skill_id": 75, "min_level": "advanced"},
@@ -127,9 +129,9 @@
   {
     "id": "qa-automation",
     "title": "QA automation engineer",
+    "area": "QA",
     "aliases": ["qa engineer", "test automation engineer", "sdet"],
     "skills": [
-      {"skill_id": 386, "min_level": "advanced"},
       {"skill_id": 414, "min_level": "advanced"},
       {"skill_id": 521, "min_level": "intermediate"},
       {"skill_id": 26, "min_level": "intermediate"},

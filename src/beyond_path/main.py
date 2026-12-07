@@ -1,18 +1,27 @@
 import os
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from beyond_path.advisor import DEFAULT_MODEL, ClaudeAdvisor, SkillAdvisor
 from beyond_path.gap import analyze
 from beyond_path.goals import GoalCatalog
-from beyond_path.models import GapReport, ProfileSkill
+from beyond_path.inference import load_rules
+from beyond_path.models import GapReport, Level, ProfileSkill, SkillSearchResult
 from beyond_path.skill_graph import SkillGraph
+from beyond_path.skill_search import search
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS_FILE = ROOT / "skills.json"
 GOALS_FILE = ROOT / "goals.json"
+RULES_FILE = ROOT / "transfer_rules.json"
+PACKAGE_DIR = Path(__file__).resolve().parent
+templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
 
 
 class GapRequest(BaseModel):
@@ -28,12 +37,31 @@ def create_app(
     advisor: SkillAdvisor | None = None,
 ) -> FastAPI:
     app = FastAPI(title="BeyondPath")
+    app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
     graph = SkillGraph.from_file(skills_file)
     app.state.graph = graph
     app.state.catalog = GoalCatalog.from_file(goals_file)
+    app.state.rules = load_rules(RULES_FILE)
     app.state.advisor = advisor or ClaudeAdvisor(
         graph, model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL)
     )
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def index(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {"goals": request.app.state.catalog.templates, "levels": list(Level)},
+        )
+
+    @app.get("/api/skills/search")
+    def search_skills(
+        request: Request,
+        q: Annotated[str, Query(min_length=1, max_length=60)],
+        ai: bool = False,
+    ) -> SkillSearchResult:
+        state = request.app.state
+        return search(q, graph=state.graph, advisor=state.advisor, use_ai=ai)
 
     @app.get("/health")
     def health() -> dict[str, str | int]:
@@ -51,6 +79,7 @@ def create_app(
             graph=state.graph,
             catalog=state.catalog,
             advisor=state.advisor,
+            rules=state.rules,
             added=body.added,
             removed=body.removed,
         )

@@ -12,14 +12,27 @@ _templates = TypeAdapter(list[GoalTemplate])
 
 
 def stack_goal(goal: str, graph: SkillGraph) -> GoalTemplate | None:
-    """Build a template for a "new stack" goal: the named skill plus its parents."""
+    """Build a template for a "new stack" goal: the named skill plus its parents.
+
+    Umbrella areas are never steps (D4): "learn k8s" needs Kubernetes, not "DevOps",
+    and an area goal such as "learn mobile" becomes the skills inside that area.
+    """
     skill = graph.find_in_text(goal)
     if skill is None:
         return None
-    chain = [*reversed(graph.ancestors(skill.id)), skill]
+    if graph.is_area(skill.id):
+        chain = [c for c in graph.children(skill.id) if not graph.is_area(c.id)]
+    else:
+        chain = [
+            s for s in [*reversed(graph.ancestors(skill.id)), skill] if not graph.is_area(s.id)
+        ]
+    if not chain:
+        return None
+    area = graph.area_of(skill.id)
     return GoalTemplate(
         id=f"stack-{skill.id}",
         title=f"Learn {skill.name}",
+        area=area.name if area else None,
         skills=[RequiredSkill(skill_id=s.id, min_level=Level.INTERMEDIATE) for s in chain],
     )
 

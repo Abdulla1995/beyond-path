@@ -2,7 +2,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class Level(StrEnum):
@@ -14,6 +14,11 @@ class Level(StrEnum):
     @property
     def rank(self) -> int:
         return list(Level).index(self)
+
+    @classmethod
+    def from_rank(cls, rank: int) -> "Level":
+        levels = list(cls)
+        return levels[max(0, min(rank, len(levels) - 1))]
 
 
 class ProfileSkill(BaseModel):
@@ -31,6 +36,7 @@ class RequiredSkill(BaseModel):
 class GoalTemplate(BaseModel):
     id: str
     title: str
+    area: str | None = None
     aliases: list[str] = []
     skills: list[RequiredSkill]
 
@@ -43,6 +49,7 @@ class Source(StrEnum):
 
 class GapStatus(StrEnum):
     HAS = "has"
+    LIKELY_KNOWN = "likely_known"
     BELOW_LEVEL = "below_level"
     MISSING = "missing"
 
@@ -54,21 +61,51 @@ class GapItem(BaseModel):
     current_level: Level | None
     status: GapStatus
     source: Source
+    note: str | None = Field(None, description="Why the level was inferred (D4)")
+
+
+class SkippedSkill(BaseModel):
+    """A required skill the user chose to skip; it can be restored."""
+
+    skill_id: int
+    name: str
+    source: Source
+
+    @computed_field
+    @property
+    def core(self) -> bool:
+        return self.source is Source.TEMPLATE
 
 
 class AdvisorStatus(StrEnum):
     USED = "used"
     UNAVAILABLE = "unavailable"
+    SKIPPED = "skipped"
 
 
 class GapReport(BaseModel):
     goal: str
     matched_template: str | None
+    area: str | None = None
     in_scope: bool
     message: str | None = None
     advisor: AdvisorStatus
     items: list[GapItem] = []
+    skipped: list[SkippedSkill] = []
 
     @property
     def missing(self) -> list[GapItem]:
         return [i for i in self.items if i.status is not GapStatus.HAS]
+
+
+class SkillOption(BaseModel):
+    id: int
+    name: str
+    parent: str | None
+
+
+class SkillSearchResult(BaseModel):
+    query: str
+    matches: list[SkillOption]
+    advisor: AdvisorStatus
+    note: str | None = None
