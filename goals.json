@@ -1,0 +1,140 @@
+[
+  {
+    "id": "backend-python",
+    "title": "Backend Python developer",
+    "aliases": ["python backend", "python developer", "fastapi developer", "django developer"],
+    "skills": [
+      {"skill_id": 75, "min_level": "advanced"},
+      {"skill_id": 430, "min_level": "intermediate"},
+      {"skill_id": 14, "min_level": "intermediate"},
+      {"skill_id": 377, "min_level": "intermediate"},
+      {"skill_id": 13, "min_level": "intermediate"},
+      {"skill_id": 233, "min_level": "intermediate"},
+      {"skill_id": 19, "min_level": "beginner"}
+    ]
+  },
+  {
+    "id": "backend-node",
+    "title": "Backend Node.js developer",
+    "aliases": ["node developer", "nodejs backend", "typescript backend", "nest.js developer"],
+    "skills": [
+      {"skill_id": 26, "min_level": "advanced"},
+      {"skill_id": 33, "min_level": "advanced"},
+      {"skill_id": 163, "min_level": "intermediate"},
+      {"skill_id": 14, "min_level": "intermediate"},
+      {"skill_id": 377, "min_level": "intermediate"},
+      {"skill_id": 452, "min_level": "intermediate"},
+      {"skill_id": 13, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "frontend-react",
+    "title": "Frontend React developer",
+    "aliases": ["react developer", "frontend developer", "front-end developer"],
+    "skills": [
+      {"skill_id": 21, "min_level": "advanced"},
+      {"skill_id": 22, "min_level": "advanced"},
+      {"skill_id": 26, "min_level": "intermediate"},
+      {"skill_id": 9, "min_level": "advanced"},
+      {"skill_id": 129, "min_level": "intermediate"},
+      {"skill_id": 1159, "min_level": "beginner"},
+      {"skill_id": 452, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "fullstack-js",
+    "title": "Full-stack JavaScript developer",
+    "aliases": ["fullstack developer", "full stack developer", "next.js developer", "mern developer"],
+    "skills": [
+      {"skill_id": 26, "min_level": "advanced"},
+      {"skill_id": 9, "min_level": "advanced"},
+      {"skill_id": 113, "min_level": "intermediate"},
+      {"skill_id": 33, "min_level": "intermediate"},
+      {"skill_id": 14, "min_level": "intermediate"},
+      {"skill_id": 377, "min_level": "intermediate"},
+      {"skill_id": 233, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "java-spring",
+    "title": "Java Spring backend developer",
+    "aliases": ["java developer", "spring boot developer", "java backend"],
+    "skills": [
+      {"skill_id": 56, "min_level": "advanced"},
+      {"skill_id": 80, "min_level": "advanced"},
+      {"skill_id": 14, "min_level": "intermediate"},
+      {"skill_id": 377, "min_level": "intermediate"},
+      {"skill_id": 71, "min_level": "intermediate"},
+      {"skill_id": 238, "min_level": "beginner"},
+      {"skill_id": 13, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "data-engineer",
+    "title": "Data engineer",
+    "aliases": ["data engineering", "etl developer", "big data engineer"],
+    "skills": [
+      {"skill_id": 75, "min_level": "advanced"},
+      {"skill_id": 92, "min_level": "advanced"},
+      {"skill_id": 179, "min_level": "intermediate"},
+      {"skill_id": 173, "min_level": "intermediate"},
+      {"skill_id": 167, "min_level": "beginner"},
+      {"skill_id": 14, "min_level": "intermediate"},
+      {"skill_id": 17, "min_level": "beginner"}
+    ]
+  },
+  {
+    "id": "devops",
+    "title": "DevOps engineer",
+    "aliases": ["devops", "sre", "platform engineer", "cloud engineer"],
+    "skills": [
+      {"skill_id": 204, "min_level": "advanced"},
+      {"skill_id": 97, "min_level": "advanced"},
+      {"skill_id": 13, "min_level": "advanced"},
+      {"skill_id": 88, "min_level": "intermediate"},
+      {"skill_id": 152, "min_level": "intermediate"},
+      {"skill_id": 1183, "min_level": "intermediate"},
+      {"skill_id": 17, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "mobile-flutter",
+    "title": "Mobile Flutter developer",
+    "aliases": ["flutter developer", "dart developer", "mobile developer"],
+    "skills": [
+      {"skill_id": 186, "min_level": "advanced"},
+      {"skill_id": 42, "min_level": "advanced"},
+      {"skill_id": 388, "min_level": "intermediate"},
+      {"skill_id": 139, "min_level": "intermediate"},
+      {"skill_id": 377, "min_level": "intermediate"},
+      {"skill_id": 233, "min_level": "intermediate"}
+    ]
+  },
+  {
+    "id": "ai-engineer",
+    "title": "AI engineer",
+    "aliases": ["llm engineer", "ai developer", "genai engineer"],
+    "skills": [
+      {"skill_id": 75, "min_level": "advanced"},
+      {"skill_id": 1574, "min_level": "intermediate"},
+      {"skill_id": 559, "min_level": "intermediate"},
+      {"skill_id": 1319, "min_level": "intermediate"},
+      {"skill_id": 612, "min_level": "beginner"},
+      {"skill_id": 430, "min_level": "intermediate"},
+      {"skill_id": 13, "min_level": "beginner"}
+    ]
+  },
+  {
+    "id": "qa-automation",
+    "title": "QA automation engineer",
+    "aliases": ["qa engineer", "test automation engineer", "sdet"],
+    "skills": [
+      {"skill_id": 386, "min_level": "advanced"},
+      {"skill_id": 414, "min_level": "advanced"},
+      {"skill_id": 521, "min_level": "intermediate"},
+      {"skill_id": 26, "min_level": "intermediate"},
+      {"skill_id": 74, "min_level": "intermediate"},
+      {"skill_id": 1183, "min_level": "beginner"}
+    ]
+  }
+]

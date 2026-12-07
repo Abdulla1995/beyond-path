@@ -59,6 +59,20 @@ Copy the block below once per decision.
 
 ---
 
+### D2. Goal → required skills: templates first, LLM as an add-on
+
+- **When:** day 2
+- **Area:** data, agent setup
+- **Context:** `skills.json` only has parent links; it doesn't say which skills a goal ("Backend Python developer", "move to Kotlin") needs, but gap analysis requires that list.
+- **Options considered:** (1) hand-written goal templates in a JSON file; (2) ask the LLM for required skills every time; (3) templates as the base, LLM suggests extra skills on top.
+- **Choice:** option 3. `goals.json` maps each goal to skill ids from the graph; the LLM proposes extra skills the user can accept or remove.
+- **Why:** gap analysis keeps working when the LLM fails (a scoring criterion); templates make results predictable and testable; the LLM adds value for goals no template covers. LLM output is validated with Pydantic and unknown skill ids are dropped, so it can't invent skills. Off-graph goals (e.g. "Chief Accountant") get a clear "outside our skill graph" message, never an invented path; skills the user added manually are kept and the response says the goal wasn't recognised. "New stack" goals ("learn Go") need no template: the named skill and its parents from the graph become the requirement, so they also work without the LLM. Trade-off: templates are hand-written and only cover goals we prepare.
+- **Agent's role:** the agent proposed the three options; I chose the hybrid because the app must work without the LLM. Testing in the browser, I found that a stack goal ("Lern Go lang") failed without the LLM, an unrecognised goal looked "in scope", and a missing API key crashed the app instead of falling back; I had the agent fix all three and add tests for each.
+- **Commits:** 
+- **Looking back:** 
+
+---
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

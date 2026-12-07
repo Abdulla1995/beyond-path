@@ -4,9 +4,37 @@ The taxonomy is a forest of parent links only. Parents may appear after
 their children in the file, so we index everything before resolving links.
 """
 
+import difflib
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+
+# Common short names people type for skills, keyed by casefolded alias.
+ALIASES: dict[str, str] = {
+    "go": "Golang",
+    "go lang": "Golang",
+    "js": "JavaScript",
+    "ts": "TypeScript",
+    "node": "Node.js",
+    "nodejs": "Node.js",
+    "react": "React.js",
+    "vue": "Vue.js",
+    "nest": "Nest.js",
+    "next": "Next.js",
+    "express": "Express.js",
+    "postgres": "PostgreSQL",
+    "k8s": "Kubernetes",
+    "gcp": "Google Cloud",
+    "dotnet": ".NET",
+    "csharp": "C#",
+    "cpp": "C++",
+    "spring": "Spring Boot",
+}
+
+# Skill names contain ".", "#" and "+", so \b alone is not a safe word boundary.
+_BEFORE = r"(?<![\w.#+])"
+_AFTER = r"(?![\w#+])"
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +66,27 @@ class SkillGraph:
     def find_by_name(self, name: str) -> Skill | None:
         wanted = name.casefold()
         return next((s for s in self.skills.values() if s.name.casefold() == wanted), None)
+
+    def find_in_text(self, text: str) -> Skill | None:
+        """Find the skill a free-text goal is about ("Lern Go lang" → Golang).
+
+        Exact names and aliases win, longest first; otherwise a close fuzzy
+        match on words of four letters or more catches typos ("kotln").
+        """
+        lowered = text.casefold()
+        by_key = {s.name.casefold(): s for s in self.skills.values()}
+        by_key |= {
+            alias: skill for alias, name in ALIASES.items() if (skill := self.find_by_name(name))
+        }
+        for key in sorted(by_key, key=len, reverse=True):
+            if re.search(_BEFORE + re.escape(key) + _AFTER, lowered):
+                return by_key[key]
+
+        for word in re.findall(r"[\w.#+]{4,}", lowered):
+            close = difflib.get_close_matches(word, by_key, n=1, cutoff=0.85)
+            if close:
+                return by_key[close[0]]
+        return None
 
     def ancestors(self, skill_id: int) -> list[Skill]:
         """Parents from nearest to root, skipping links to unknown ids."""
