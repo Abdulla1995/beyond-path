@@ -102,3 +102,25 @@ def test_gap_api_is_stable_and_refreshable() -> None:
     assert inner.calls == 1
     assert ai_skills({**body, "refresh_ai": True}) != first
     assert inner.calls == 2
+
+
+def test_entries_expire_after_ttl() -> None:
+    now = [0.0]
+    inner = CountingAdvisor()
+    cached = CachedAdvisor(inner, ttl=60, clock=lambda: now[0])
+    cached.suggest("Data engineer", None, php())
+    now[0] = 59.0
+    cached.suggest("Data engineer", None, php())
+    assert inner.calls == 1
+    now[0] = 60.0
+    cached.suggest("Data engineer", None, php())
+    assert inner.calls == 2
+
+
+def test_removing_and_readding_skill_with_other_years_asks_again() -> None:
+    inner = CountingAdvisor()
+    cached = CachedAdvisor(inner)
+    four_years = [ProfileSkill(skill_id=1, name="PHP", level=Level.ADVANCED, years=4)]
+    cached.suggest("Data engineer", None, php())
+    cached.suggest("Data engineer", None, four_years)
+    assert inner.calls == 2

@@ -1,8 +1,9 @@
-"""Stable AI answers: same goal and profile → same suggestion until refreshed (see D5)."""
+"""Stable AI answers: same goal and profile → same suggestion for a minute (see D5)."""
 
 import threading
+import time
 from collections import OrderedDict
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 
 from beyond_path.advisor import GoalSuggestion, SkillAdvisor, SkillMatch
 from beyond_path.models import GoalTemplate, ProfileSkill
@@ -21,12 +22,25 @@ def goal_key(goal: str, profile: list[ProfileSkill]) -> tuple[str, ProfileKey]:
 
 
 class CachedAdvisor:
-    """Wraps an advisor with a small LRU cache. Failures are never cached."""
+    """Wraps an advisor with a small LRU cache whose entries expire after `ttl` seconds.
 
-    def __init__(self, inner: SkillAdvisor, max_entries: int = 256) -> None:
+    Failures are never cached.
+    """
+
+    def __init__(
+        self,
+        inner: SkillAdvisor,
+        max_entries: int = 256,
+        ttl: float = 60.0,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._inner = inner
         self._max = max_entries
-        self._cache: OrderedDict[Hashable, GoalSuggestion | SkillMatch] = OrderedDict()
+        self._ttl = ttl
+        self._clock = clock
+        self._cache: OrderedDict[Hashable, tuple[float, GoalSuggestion | SkillMatch]] = (
+            OrderedDict()
+        )
         self._lock = threading.Lock()
 
     def suggest(
@@ -50,14 +64,19 @@ class CachedAdvisor:
 
     def _get[T](self, key: Hashable) -> T | None:
         with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-                return self._cache[key]
-        return None
+            entry = self._cache.get(key)
+            if entry is None:
+                return None
+            expires_at, value = entry
+            if self._clock() >= expires_at:
+                del self._cache[key]
+                return None
+            self._cache.move_to_end(key)
+            return value
 
     def _put[T](self, key: Hashable, value: T) -> T:
         with self._lock:
-            self._cache[key] = value
+            self._cache[key] = (self._clock() + self._ttl, value)
             self._cache.move_to_end(key)
             while len(self._cache) > self._max:
                 self._cache.popitem(last=False)

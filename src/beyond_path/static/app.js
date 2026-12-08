@@ -239,7 +239,6 @@ function renderGap(report) {
   $("gap-result").replaceChildren(...[
     report.advisor === "used"
       ? el("p", { class: "summary ai-line" },
-          "AI suggestions stay the same until you change your goal or skills. ",
           el("button", { type: "button", class: "link", onclick: () => analyze({ refreshAi: true }) },
             "Refresh AI suggestions"))
       : null,
