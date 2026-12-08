@@ -149,7 +149,11 @@ function renderSkills() {
       s.skill_id === null ? el("span", { class: "tag custom", title: "Not in the skill graph" }, "not in graph") : null,
       el("span", { class: "meta" }, `${s.level} · ${s.years} yrs`),
       el("button", { type: "button", class: "remove", "aria-label": `Remove ${s.name}`,
-                     onclick: () => { profile.skills.splice(i, 1); renderSkills(); } }, "✕"))));
+                     onclick: () => {
+                       profile.skills.splice(i, 1);
+                       renderSkills();
+                       noteProfileChange();
+                     } }, "✕"))));
 }
 
 $("add-skill").addEventListener("click", () => {
@@ -167,6 +171,7 @@ $("add-skill").addEventListener("click", () => {
   showSkillError("");
   skillPicker.clear();
   renderSkills();
+  noteProfileChange();
 });
 
 // Goal box: suggests template goals but accepts any text (a native <datalist> can't be styled).
@@ -178,7 +183,7 @@ function setupGoalBox() {
   let active = -1;
 
   const close = () => { list.hidden = true; active = -1; input.setAttribute("aria-expanded", "false"); };
-  const choose = (title) => { input.value = title; close(); resetGoalEdits(); };
+  const choose = (title) => { input.value = title; close(); resetGoalEdits(); noteProfileChange(); };
 
   // Suggestions appear only once the user types; an empty box shows nothing.
   function open() {
@@ -193,7 +198,7 @@ function setupGoalBox() {
     input.setAttribute("aria-expanded", "true");
   }
 
-  input.addEventListener("input", () => { active = -1; open(); resetGoalEdits(); });
+  input.addEventListener("input", () => { active = -1; open(); resetGoalEdits(); noteProfileChange(); });
   input.addEventListener("blur", () => setTimeout(close, 120));
   input.addEventListener("keydown", (e) => {
     if (list.hidden) return;
@@ -229,11 +234,6 @@ function banner(kind, text) {
 const STATUS_LABEL = {
   has: "you have it", likely_known: "likely known", below_level: "level up", missing: "to learn",
 };
-
-// AI suggestions you don't have yet are recommendations, not requirements.
-const displayStatus = (item) =>
-  item.optional && (item.status === "missing" || item.status === "below_level") ? "recommended" : item.status;
-STATUS_LABEL.recommended = "recommended";
 const SOURCE_LABEL = { template: "your goal", ai: "AI", user: "you" };
 
 function renderGap(report) {
@@ -248,11 +248,27 @@ function renderGap(report) {
   } else banner("info", "Goal analysed by AI.");
 
   $("gap-add").hidden = false;
-  if (report.items.length === 0) {
-    $("gap-result").replaceChildren(...[renderSkipped(report.skipped)].filter(Boolean));
-    return;
-  }
-  const count = (status) => report.items.filter((i) => displayStatus(i) === status).length;
+  // Three groups: what goes into the path, optional AI extras, and what's already covered.
+  const isGap = (i) => i.status === "missing" || i.status === "below_level";
+  const toLearn = report.items.filter((i) => i.in_path);
+  const recommended = report.items.filter((i) => !i.in_path && i.source === "ai" && isGap(i));
+  const covered = report.items.filter((i) => !i.in_path && !isGap(i));
+
+  const nameCell = (item) =>
+    el("td", {}, item.name, item.source === "ai" ? el("span", { class: "tag ai" }, "AI") : null,
+      item.note ? el("div", { class: "note-line" }, item.note) : null);
+  const skipButton = (item) =>
+    el("button", { type: "button", class: "remove", "aria-label": `Skip ${item.name}`, title: "I don't need this",
+                   onclick: (e) => skipSkill(item, report, e.currentTarget) }, "✕");
+  const knowButton = (item) =>
+    el("button", { type: "button", class: "link", title: "Add this skill to your profile",
+                   onclick: (e) => openKnownForm(e.target.closest("tr"), item) }, "I know this");
+  const addButton = (item, label) =>
+    el("button", { type: "button", class: "link", onclick: (e) => chooseForPath(item, e.currentTarget, label) }, label);
+  const table = (headers, rows) =>
+    el("table", {}, el("thead", {}, el("tr", {}, headers.map((h) => el("th", {}, h)))), el("tbody", {}, rows));
+  const row = (item, ...cells) => el("tr", { "data-skill": String(item.skill_id) }, ...cells);
+
   $("gap-result").replaceChildren(...[
     report.advisor === "used"
       ? el("p", { class: "summary ai-line" },
@@ -260,26 +276,59 @@ function renderGap(report) {
             "Refresh AI suggestions"))
       : null,
     el("p", { class: "summary" },
-      `${count("missing")} to learn · ${count("below_level")} to level up · ` +
-      `${count("likely_known")} likely known · ${count("has")} you already have` +
-      (count("recommended") ? ` · ${count("recommended")} recommended by AI` : "")),
-    el("table", {},
-      el("thead", {}, el("tr", {}, ["Skill", "Needed level", "Your level", "Status", "Suggested by", ""].map((h) => el("th", {}, h)))),
-      el("tbody", {}, report.items.map((item) =>
-        el("tr", {},
-          el("td", {}, item.name, item.note ? el("div", { class: "note-line" }, item.note) : null),
-          el("td", {}, item.required_level),
-          el("td", {}, item.current_level ?? "—"),
-          el("td", { class: `status ${displayStatus(item)}` }, STATUS_LABEL[displayStatus(item)]),
-          el("td", {}, el("span", { class: item.source === "ai" ? "tag ai" : "tag" }, SOURCE_LABEL[item.source])),
-          el("td", { class: "actions" },
-            item.status === "has" ? null
-              : el("button", { type: "button", class: "link", title: "Add this skill to your profile",
-                               onclick: (e) => openKnownForm(e.target.closest("tr"), item) }, "I know this"),
-            el("button", { type: "button", class: "remove", "aria-label": `Skip ${item.name}`, title: "I don't need this",
-                           onclick: () => skipSkill(item, report) }, "✕")))))),
+      `${toLearn.length} to learn · ${recommended.length} recommended by AI · ${covered.length} already covered`),
+
+    el("h3", {}, "To learn"),
+    el("p", { class: "hint" }, "Only these skills go into your learning path."),
+    toLearn.length
+      ? table(["Skill", "Needed level", "Your level", "Status", ""], toLearn.map((item) =>
+          row(item, nameCell(item),
+            el("td", {}, item.required_level),
+            el("td", {}, item.current_level ?? "—"),
+            el("td", { class: `status ${item.status}` }, STATUS_LABEL[item.status]),
+            el("td", { class: "actions" }, knowButton(item), skipButton(item)))))
+      : el("p", { class: "hint" }, "Nothing to learn for this goal. You already cover it!"),
+
+    recommended.length ? el("h3", {}, "Recommended by AI") : null,
+    recommended.length
+      ? el("p", { class: "hint" }, "Optional extras, not in your path. Add the ones you want.")
+      : null,
+    recommended.length
+      ? table(["Skill", "Suggested level", ""], recommended.map((item) =>
+          row(item, nameCell(item),
+            el("td", {}, item.required_level),
+            el("td", { class: "actions" }, addButton(item, "Add to my path"), skipButton(item)))))
+      : null,
+
+    covered.length ? el("h3", {}, "You already have this") : null,
+    covered.length
+      ? el("p", { class: "hint" }, "Not in your path. Choose “Learn it anyway” if you want to practise one.")
+      : null,
+    covered.length
+      ? table(["Skill", "Your level", "Status", ""], covered.map((item) =>
+          row(item, nameCell(item),
+            el("td", {}, item.current_level ?? "—"),
+            el("td", { class: `status ${item.status}` }, STATUS_LABEL[item.status]),
+            el("td", { class: "actions" },
+              item.status === "likely_known" ? knowButton(item) : null,
+              item.status === "likely_known" ? addButton(item, "Learn it anyway") : null))))
+      : null,
+
     renderSkipped(report.skipped),
   ].filter(Boolean));
+}
+
+// "Add to my path" / "Learn it anyway": a pending goal edit, applied with the others.
+function chooseForPath(item, button, label) {
+  const row = button.closest("tr");
+  const choosing = !row.classList.contains("pending-add");
+  if (choosing) {
+    goalEdits.removed.delete(item.skill_id);
+    goalEdits.added.add(item.skill_id);
+  } else goalEdits.added.delete(item.skill_id);
+  row.classList.toggle("pending-add", choosing);
+  button.textContent = choosing ? "Undo" : label;
+  notePending(`choose:${item.skill_id}`, choosing);
 }
 
 // Skipped skills stay visible with a Restore button, so removing one never loses it.
@@ -290,17 +339,66 @@ function renderSkipped(skipped) {
     el("span", { class: "skipped-label" }, "Skipped:"),
     skipped.map((s) =>
       el("span", { class: "chip" }, s.name,
-        el("button", { type: "button", class: "link", onclick: () => restoreSkill(s.skill_id) }, "Restore"))),
+        el("button", { type: "button", class: "link",
+                       onclick: (e) => restoreSkill(s.skill_id, e.currentTarget) }, "Restore"))),
     core ? el("p", { class: "hint" },
       `You skipped ${core} core skill${core > 1 ? "s" : ""} of this goal; your path will be less complete.`) : null);
 }
 
-function skipSkill(item, report) {
+// ---------- Pending goal edits ----------
+// Edits are collected and applied in one "Update analysis" request: the server owns the
+// statuses and the stored report the path is built from, and three edits mean one request,
+// not three. The learning path hides while edits are pending.
+
+const pendingChanges = new Set();
+let pathHiddenBefore = true;
+
+function notePending(key, on = true) {
+  const wasEmpty = pendingChanges.size === 0;
+  if (on) pendingChanges.add(key);
+  else pendingChanges.delete(key);
+  const count = pendingChanges.size;
+  if (wasEmpty && count > 0) pathHiddenBefore = $("path-card").hidden;
+  $("pending-bar").hidden = count === 0;
+  $("pending-text").textContent = `${count} change${count === 1 ? "" : "s"} not applied yet.`;
+  $("path-card").hidden = count > 0 ? true : pathHiddenBefore;
+}
+
+// A changed profile (skills, goal, experience) makes the old analysis and path wrong,
+// so both are hidden and the user starts again from "Analyze gaps".
+function noteProfileChange() {
+  const shown = !$("gap-add").hidden || $("gap-result").childElementCount > 0;
+  if (!shown) return;
+  clearPending();
+  $("pending-adds").replaceChildren();
+  $("gap-result").replaceChildren();
+  $("gap-add").hidden = true;
+  $("path-card").hidden = true;
+  banner("info", "Your profile changed. Click “Analyze gaps” to update your gaps and learning path.");
+}
+
+function clearPending() {
+  pendingChanges.clear();
+  $("pending-bar").hidden = true;
+}
+
+function skipSkill(item, report, button) {
+  const row = button.closest("tr");
+  if (row.classList.contains("pending-skip")) {
+    goalEdits.removed.delete(item.skill_id);
+    row.classList.remove("pending-skip");
+    button.textContent = "✕";
+    return notePending(`skip:${item.skill_id}`, false);
+  }
   if (item.source === "template") {
     const goal = report.matched_template ?? "this goal";
     if (!confirm(`${item.name} is a core skill for ${goal}. Skip it anyway?`)) return;
   }
-  editGoal("removed", item.skill_id);
+  goalEdits.added.delete(item.skill_id);
+  goalEdits.removed.add(item.skill_id);
+  row.classList.add("pending-skip");
+  button.textContent = "Undo";
+  notePending(`skip:${item.skill_id}`);
 }
 
 // "I know this": move the skill into the profile at the needed level (or the inferred one).
@@ -316,7 +414,7 @@ function openKnownForm(row, item) {
   const years = el("input", { type: "number", min: "0", max: "40", step: "0.5",
                               value: String(existing?.years ?? 1), "aria-label": "Years" });
   const form = el("tr", { class: "known-form" },
-    el("td", { colspan: "6" },
+    el("td", { colspan: String(row.children.length) },
       el("form", { onsubmit: (e) => { e.preventDefault(); confirmKnown(item, level.value, Number(years.value) || 0); } },
         el("span", {}, `Add ${item.name} to your skills:`),
         level,
@@ -331,12 +429,94 @@ function confirmKnown(item, level, years) {
   profile.skills = profile.skills.filter((s) => s.skill_id !== item.skill_id);
   profile.skills.push({ skill_id: item.skill_id, name: item.name, level, years });
   renderSkills();
-  analyze();
+  noteProfileChange();
 }
 
-function restoreSkill(skillId) {
-  goalEdits.removed.delete(skillId);
-  analyze();
+function restoreSkill(skillId, button) {
+  const chip = button.closest(".chip");
+  const restoring = !chip.classList.contains("pending-restore");
+  if (restoring) goalEdits.removed.delete(skillId);
+  else goalEdits.removed.add(skillId);
+  chip.classList.toggle("pending-restore", restoring);
+  button.textContent = restoring ? "Undo" : "Restore";
+  notePending(`restore:${skillId}`, restoring);
+}
+
+// ---------- Learning path (D7) ----------
+
+const hoursText = (h) => (h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
+const dateText = (iso) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+function pathBanner(kind, text) {
+  const node = $("path-banner");
+  node.className = `banner ${kind}`;
+  node.textContent = text;
+  node.hidden = !text;
+}
+
+function showPathCard(report, path) {
+  const hasSteps = report.items.some((i) => i.in_path);
+  $("path-card").hidden = !report.in_scope || report.items.length === 0;
+  if (path) {
+    $("minutes").value = path.minutes_per_day;
+    return renderPath(path);
+  }
+  $("path-result").replaceChildren();
+  pathBanner("info", hasSteps
+    ? "Your gap analysis is ready. Build your path to see the steps and how long they'll take."
+    : "Nothing left to learn for this goal. Nice!");
+}
+
+function renderPath(path) {
+  pathBanner(path.advisor === "unavailable" ? "warn" : "",
+    path.advisor === "unavailable" ? "AI tips are unavailable, so this is the standard path." : "");
+  const stepItem = (step, index) =>
+    el("li", { class: "step" },
+      el("div", { class: "step-head" },
+        el("span", { class: "step-num" }, String(index + 1)),
+        el("span", { class: "step-name" }, step.name),
+        el("span", { class: "step-level" }, `${step.from_level ?? "new"} → ${step.to_level}`),
+        el("span", { class: "step-time" }, `${hoursText(step.hours)} · ${step.sessions} sessions`)),
+      step.fast_track ? el("p", { class: "step-note" }, step.fast_track) : null,
+      step.tip ? el("p", { class: "step-tip" }, el("span", { class: "tag ai" }, "AI tip"), " ", step.tip) : null,
+      el("details", {},
+        el("summary", {}, `${step.topics.length} topics`),
+        el("ul", { class: "topics" }, step.topics.map((t) =>
+          el("li", { class: t.familiar ? "familiar" : null },
+            el("span", {}, t.title),
+            el("span", { class: "topic-time" }, hoursText(t.hours)),
+            t.note ? el("div", { class: "note-line" }, t.note) : null)))));
+
+  $("path-result").replaceChildren(...[
+    el("p", { class: "path-summary" },
+      el("strong", {}, `${hoursText(path.required_hours)} · ${path.required_sessions} sessions of ${path.minutes_per_day} min`),
+      ` · ready around ${dateText(path.finish_date)} with one session a day.`),
+    path.already_known.length
+      ? el("p", { class: "hint" }, `Skipped because you likely know them: ${path.already_known.join(", ")}.`)
+      : null,
+    el("ol", { class: "steps" }, path.steps.map(stepItem)),
+  ].filter(Boolean));
+}
+
+async function buildPath() {
+  if (!profile.id) return pathBanner("warn", "Run the gap analysis first.");
+  const button = $("build-path");
+  button.disabled = true;
+  button.textContent = "Building…";
+  pathBanner("info", "");
+  $("path-result").replaceChildren(
+    el("p", { class: "summary loading" }, "Ordering your steps and estimating time… AI tips can take a few seconds."));
+  try {
+    const params = new URLSearchParams({ minutes_per_day: Number($("minutes").value) || 20 });
+    renderPath(await api(`/api/profiles/${profile.id}/path?${params}`, { method: "POST" }));
+  } catch (err) {
+    $("path-result").replaceChildren();
+    pathBanner("warn", err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Build my path";
+  }
 }
 
 // ---------- Saving (D6) ----------
@@ -382,7 +562,10 @@ async function loadProfile() {
     saved.added.forEach((id) => goalEdits.added.add(id));
     saved.removed.forEach((id) => goalEdits.removed.add(id));
     renderSkills();
-    if (saved.last_report) renderGap(saved.last_report);
+    if (saved.last_report) {
+      renderGap(saved.last_report);
+      showPathCard(saved.last_report, saved.last_path);
+    }
     $("save-status").textContent = "Profile loaded.";
   } catch {
     profile.id = null;
@@ -392,21 +575,26 @@ async function loadProfile() {
   }
 }
 
-async function analyze({ refreshAi = false } = {}) {
+async function analyze({ refreshAi = false, updating = false } = {}) {
   const goal = $("goal").value.trim();
   if (!goal) return banner("warn", "Enter a goal first.");
   $("analyze").disabled = true;
   $("analyze").textContent = "Analyzing…";
   // Clear the previous result so stale rows never look like the new answer.
+  clearPending();
+  $("pending-adds").replaceChildren();
   banner("info", "");
   $("gap-add").hidden = true;
   $("gap-result").replaceChildren(
-    el("p", { class: "summary loading" }, "Analyzing your skills for this goal… AI suggestions can take a few seconds."));
+    el("p", { class: "summary loading" }, updating
+      ? "Updating your analysis…"
+      : "Analyzing your skills for this goal… AI suggestions can take a few seconds."));
   try {
     await saveProfile();
     const params = new URLSearchParams({ refresh_ai: refreshAi });
     const report = await api(`/api/profiles/${profile.id}/analysis?${params}`, { method: "POST" });
     renderGap(report);
+    showPathCard(report, null);
   } catch (err) {
     $("gap-result").replaceChildren();
     banner("warn", err.message);
@@ -416,11 +604,18 @@ async function analyze({ refreshAi = false } = {}) {
   }
 }
 
-function editGoal(kind, skillId) {
-  const other = kind === "added" ? "removed" : "added";
-  goalEdits[other].delete(skillId);
-  goalEdits[kind].add(skillId);
-  analyze();
+function addToGoal(selection) {
+  if (goalEdits.added.has(selection.skill_id)) return;
+  goalEdits.removed.delete(selection.skill_id);
+  goalEdits.added.add(selection.skill_id);
+  const chip = el("span", { class: "chip pending-add" }, `+ ${selection.name}`,
+    el("button", { type: "button", class: "link", onclick: () => {
+      goalEdits.added.delete(selection.skill_id);
+      chip.remove();
+      notePending(`add:${selection.skill_id}`, false);
+    } }, "Undo"));
+  $("pending-adds").append(chip);
+  notePending(`add:${selection.skill_id}`);
 }
 
 const goalPicker = createPicker($("goal-picker"), {
@@ -428,11 +623,14 @@ const goalPicker = createPicker($("goal-picker"), {
   allowCustom: false,
   onPick: (selection) => {
     goalPicker.clear();
-    editGoal("added", selection.skill_id);
+    addToGoal(selection);
   },
 });
 
 $("analyze").addEventListener("click", () => analyze());
+for (const id of ["total-years", "experience"]) $(id).addEventListener("input", noteProfileChange);
+$("build-path").addEventListener("click", buildPath);
+$("apply-changes").addEventListener("click", () => analyze({ updating: true }));
 $("new-profile").addEventListener("click", () => {
   if (!confirm("Start a new, empty profile? Your current one stays saved at its link.")) return;
   remembered.clear();

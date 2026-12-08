@@ -11,7 +11,8 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from beyond_path.models import GapReport, Profile, ProfileIn, ProfileSkill
+from beyond_path.advisor import GoalSuggestion
+from beyond_path.models import GapReport, LearningPath, Profile, ProfileIn, ProfileSkill
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profiles (
@@ -23,6 +24,9 @@ CREATE TABLE IF NOT EXISTS profiles (
     added        TEXT NOT NULL DEFAULT '[]',
     removed      TEXT NOT NULL DEFAULT '[]',
     last_report  TEXT,
+    last_path    TEXT,
+    ai_suggestion TEXT,
+    ai_key       TEXT,
     created_at   TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
@@ -43,6 +47,11 @@ class ProfileStore:
         self._path = path
         with self._connect() as conn:
             conn.executescript(SCHEMA)
+            # Databases created before D7 lack the path column.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(profiles)")}
+            for column in ("last_path", "ai_suggestion", "ai_key"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE profiles ADD COLUMN {column} TEXT")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -77,6 +86,30 @@ class ProfileStore:
                 (report.model_dump_json(), _now(), profile_id),
             )
 
+    def get_ai(self, profile_id: str) -> tuple[GoalSuggestion | None, str | None]:
+        """The saved AI suggestion and the key it was made for (D5)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT ai_suggestion, ai_key FROM profiles WHERE id = ?", (profile_id,)
+            ).fetchone()
+        if row is None or row["ai_suggestion"] is None:
+            return None, None
+        return GoalSuggestion.model_validate_json(row["ai_suggestion"]), row["ai_key"]
+
+    def save_ai(self, profile_id: str, suggestion: GoalSuggestion, key: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE profiles SET ai_suggestion = ?, ai_key = ? WHERE id = ?",
+                (suggestion.model_dump_json(), key, profile_id),
+            )
+
+    def save_path(self, profile_id: str, path: LearningPath) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE profiles SET last_path = ?, updated_at = ? WHERE id = ?",
+                (path.model_dump_json(), _now(), profile_id),
+            )
+
     def get(self, profile_id: str) -> Profile | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,)).fetchone()
@@ -98,6 +131,9 @@ class ProfileStore:
             skills=[ProfileSkill(**dict(s)) for s in skills],
             last_report=(
                 GapReport.model_validate_json(row["last_report"]) if row["last_report"] else None
+            ),
+            last_path=(
+                LearningPath.model_validate_json(row["last_path"]) if row["last_path"] else None
             ),
             updated_at=datetime.fromisoformat(row["updated_at"]),
         )

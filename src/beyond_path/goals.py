@@ -82,7 +82,18 @@ def stack_goal(goal: str, graph: SkillGraph) -> GoalTemplate | None:
         id=f"stack-{skill.id}",
         title=f"Learn {skill.name}",
         area=area.name if area else None,
-        skills=[RequiredSkill(skill_id=s.id, min_level=Level.INTERMEDIATE) for s in chain],
+        skills=[
+            RequiredSkill(
+                skill_id=s.id,
+                min_level=Level.INTERMEDIATE,
+                why=(
+                    f"Your goal names {s.name}."
+                    if s.id == skill.id
+                    else f"{skill.name} builds on {s.name}."
+                ),
+            )
+            for s in chain
+        ],
     )
 
 

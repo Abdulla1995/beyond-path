@@ -1,9 +1,10 @@
 """Pydantic models shared by the API, services and the LLM advisor."""
 
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 
 class Level(StrEnum):
@@ -32,6 +33,7 @@ class ProfileSkill(BaseModel):
 class RequiredSkill(BaseModel):
     skill_id: int
     min_level: Level
+    why: str | None = Field(None, description="Why the goal needs it, shown to the user")
 
 
 class GoalTemplate(BaseModel):
@@ -63,12 +65,25 @@ class GapItem(BaseModel):
     status: GapStatus
     source: Source
     note: str | None = Field(None, description="Why the level was inferred, or why AI suggests it")
+    in_path: bool = Field(
+        False,
+        description="Goes into the learning path: required and not known, or added by the user",
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_in_path(cls, data: Any) -> Any:
+        """Reports saved before `in_path` existed: apply the default rule (required gaps)."""
+        if isinstance(data, dict) and "in_path" not in data:
+            gap = data.get("status") in (GapStatus.MISSING, GapStatus.BELOW_LEVEL)
+            data = {**data, "in_path": gap and data.get("source") != Source.AI}
+        return data
 
     @computed_field
     @property
     def optional(self) -> bool:
-        """AI suggestions are recommendations; the goal's own skills are required."""
-        return self.source is Source.AI
+        """An AI suggestion the user hasn't added to their path yet."""
+        return self.source is Source.AI and not self.in_path
 
 
 class SkippedSkill(BaseModel):
@@ -138,3 +153,40 @@ class Profile(ProfileIn):
     id: str
     updated_at: datetime
     last_report: GapReport | None = None
+    last_path: "LearningPath | None" = None
+
+
+class Topic(BaseModel):
+    title: str
+    hours: float
+    familiar: bool = Field(False, description="Halved: the user likely knows it already")
+    note: str | None = None
+
+
+class PathStep(BaseModel):
+    skill_id: int
+    name: str
+    from_level: Level | None
+    to_level: Level
+    hours: float
+    sessions: int
+    topics: list[Topic]
+    fast_track: str | None = Field(None, description="Why fewer hours than from scratch")
+    tip: str | None = Field(None, description="AI tip for this person")
+
+
+class LearningPath(BaseModel):
+    goal: str
+    minutes_per_day: int
+    required_hours: float
+    required_sessions: int
+    finish_date: date = Field(description="Required steps done, one session per day")
+    already_known: list[str] = Field(
+        description="Skills skipped because the user likely knows them"
+    )
+    steps: list[PathStep]
+    advisor: AdvisorStatus
+    created_at: datetime
+
+
+Profile.model_rebuild()

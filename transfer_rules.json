@@ -28,6 +28,16 @@
     ]
   },
   {
+    "id": "javascript-to-typescript",
+    "label": "JavaScript, which TypeScript builds on,",
+    "when_any": [7],
+    "min_level": "intermediate",
+    "min_years": 2,
+    "implies": [
+      {"skill_id": 26, "level": "beginner"}
+    ]
+  },
+  {
     "id": "mobile",
     "label": "mobile development",
     "when_any": [41, 42, 110, 111, 124, 186],

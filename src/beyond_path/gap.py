@@ -70,6 +70,9 @@ def analyze(
 
     # The goal counts as recognised only if a template or the LLM produced skills for it.
     in_scope = bool(required)
+    # "added" means "put it in my path": an AI recommendation or a likely-known skill
+    # the user wants to learn anyway, or a new skill picked by the user.
+    chosen = {skill_id for skill_id in added if skill_id in required}
     for skill_id in added:
         if skill_id in graph.skills and skill_id not in required:
             required[skill_id] = (
@@ -97,6 +100,7 @@ def analyze(
             inferred.get(skill_id),
             ai_reasons.get(skill_id),
             graph,
+            chosen=skill_id in chosen,
         )
         for skill_id, (req, source) in required.items()
     ]
@@ -125,8 +129,10 @@ def _gap_item(
     guess: Inferred | None,
     ai_reason: str | None,
     graph: SkillGraph,
+    *,
+    chosen: bool = False,
 ) -> GapItem:
-    note = ai_reason
+    note = ai_reason or req.why
     if current is None and guess is not None:
         # An inferred level is shown for the user to confirm, never counted as "has".
         current, note = guess.level, guess.reason
@@ -146,4 +152,14 @@ def _gap_item(
         status=status,
         source=source,
         note=note,
+        in_path=_in_path(status, source, chosen),
     )
+
+
+def _in_path(status: GapStatus, source: Source, chosen: bool) -> bool:
+    """Required gaps are in the path; AI extras and likely-known skills only if chosen."""
+    if status is GapStatus.HAS:
+        return False
+    if status is GapStatus.LIKELY_KNOWN or source is Source.AI:
+        return chosen
+    return True

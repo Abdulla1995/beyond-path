@@ -10,18 +10,20 @@ from pydantic import Field
 from starlette.datastructures import State
 
 from beyond_path.advisor import DEFAULT_MODEL, ClaudeAdvisor, SkillAdvisor
-from beyond_path.advisor_cache import CachedAdvisor
+from beyond_path.advisor_cache import CachedAdvisor, PinnedAdvisor
 from beyond_path.gap import analyze
 from beyond_path.goals import GoalCatalog
 from beyond_path.inference import load_rules
 from beyond_path.models import (
     Background,
     GapReport,
+    LearningPath,
     Level,
     Profile,
     ProfileIn,
     SkillSearchResult,
 )
+from beyond_path.planner import build_path, load_topics
 from beyond_path.skill_graph import SkillGraph
 from beyond_path.skill_search import search
 from beyond_path.store import ProfileStore
@@ -30,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILLS_FILE = ROOT / "skills.json"
 GOALS_FILE = ROOT / "goals.json"
 RULES_FILE = ROOT / "transfer_rules.json"
+TOPICS_FILE = ROOT / "topics.json"
 DB_FILE = Path(os.environ.get("BEYOND_PATH_DB", ROOT / "beyond_path.db"))
 PACKAGE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
@@ -40,7 +43,13 @@ class GapRequest(ProfileIn):
     refresh_ai: bool = Field(False, description="Ask the LLM again instead of reusing its answer")
 
 
-def run_analysis(state: State, data: ProfileIn, *, refresh_ai: bool = False) -> GapReport:
+def run_analysis(
+    state: State,
+    data: ProfileIn,
+    *,
+    refresh_ai: bool = False,
+    advisor: SkillAdvisor | None = None,
+) -> GapReport:
     """Validate skill ids and run gap analysis for a profile (saved or not)."""
     if not data.goal.strip():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Enter a goal first.")
@@ -57,7 +66,7 @@ def run_analysis(state: State, data: ProfileIn, *, refresh_ai: bool = False) -> 
         data.skills,
         graph=state.graph,
         catalog=state.catalog,
-        advisor=state.advisor,
+        advisor=advisor or state.advisor,
         rules=state.rules,
         background=background,
         added=data.added,
@@ -77,6 +86,7 @@ def create_app(
     app.state.graph = graph
     app.state.catalog = GoalCatalog.from_file(goals_file)
     app.state.rules = load_rules(RULES_FILE)
+    app.state.topics = load_topics(TOPICS_FILE)
     app.state.store = ProfileStore(db_file or DB_FILE)
     app.state.advisor = CachedAdvisor(
         advisor or ClaudeAdvisor(graph, model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL))
@@ -125,9 +135,38 @@ def create_app(
         """Analyse a saved profile and store the report with it (D6)."""
         state = request.app.state
         profile = _found(state.store.get(profile_id))
-        report = run_analysis(state, profile, refresh_ai=refresh_ai)
+        saved, key = (None, None) if refresh_ai else state.store.get_ai(profile_id)
+        pinned = PinnedAdvisor(state.advisor, saved, key)
+        report = run_analysis(state, profile, refresh_ai=refresh_ai, advisor=pinned)
+        if pinned.suggestion is not None and not pinned.reused:
+            state.store.save_ai(profile_id, pinned.suggestion, pinned.key)
         state.store.save_report(profile_id, report)
         return report
+
+    @app.post("/api/profiles/{profile_id}/path")
+    def build_profile_path(
+        profile_id: str,
+        request: Request,
+        minutes_per_day: Annotated[int, Query(ge=5, le=480)] = 20,
+    ) -> LearningPath:
+        """Build the learning path from the profile's last gap analysis and store it (D7)."""
+        state = request.app.state
+        profile = _found(state.store.get(profile_id))
+        if profile.last_report is None or not profile.last_report.items:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, detail="Run a gap analysis with a recognised goal first."
+            )
+        path = build_path(
+            profile.last_report,
+            profile.skills,
+            graph=state.graph,
+            topics=state.topics,
+            advisor=state.advisor,
+            background=Background(total_years=profile.total_years, experience=profile.experience),
+            minutes_per_day=minutes_per_day,
+        )
+        state.store.save_path(profile_id, path)
+        return path
 
     return app
 

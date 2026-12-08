@@ -63,7 +63,25 @@
       <h3>Want to learn something else too?</h3>
       <p class="hint">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
       <div class="picker" id="goal-picker"></div>
+      <div id="pending-adds" class="skipped"></div>
     </div>
+    <div id="pending-bar" class="pending-bar" role="status" hidden>
+      <span id="pending-text"></span>
+      <button id="apply-changes" type="button" class="primary">Update analysis</button>
+    </div>
+  </section>
+
+  <section class="card" id="path-card" aria-labelledby="path-h" hidden>
+    <h2 id="path-h">3. Learning path</h2>
+    <p class="hint">Steps in order, with how long they'll take at your own pace.</p>
+    <div class="row path-controls">
+      <label class="narrow">Minutes per day
+        <span class="suffix"><input id="minutes" type="number" min="5" max="480" step="5" value="20"> min</span>
+      </label>
+      <button id="build-path" type="button" class="primary">Build my path</button>
+    </div>
+    <div id="path-banner" class="banner" hidden></div>
+    <div id="path-result"></div>
   </section>
 </main>
 

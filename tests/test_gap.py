@@ -23,7 +23,7 @@ from beyond_path.models import (
 )
 from beyond_path.skill_graph import SkillGraph
 
-PYTHON, FASTAPI, POSTGRES, REDIS, LINUX = 75, 430, 14, 19, 204
+PYTHON, FASTAPI, POSTGRES, DOCKER, LINUX = 75, 430, 14, 13, 204
 
 
 class FailingAdvisor:
@@ -121,11 +121,11 @@ def test_user_can_add_and_remove_skills(graph, catalog, php_dev) -> None:
         catalog=catalog,
         advisor=FailingAdvisor(),
         added=[LINUX],
-        removed=[REDIS],
+        removed=[DOCKER],
     )
     sources = {i.skill_id: i.source for i in report.items}
     assert sources[LINUX] is Source.USER
-    assert REDIS not in sources
+    assert DOCKER not in sources
 
 
 @pytest.mark.parametrize(
@@ -373,7 +373,7 @@ def test_senior_role_template_matches_and_levels_up(graph, catalog) -> None:
     assert report.seniority == "senior"
     levels = {i.name: i.required_level for i in report.items}
     assert levels["Python"] is Level.EXPERT  # advanced + 1
-    assert levels["Redis"] is Level.INTERMEDIATE  # beginner + 1
+    assert levels["Docker"] is Level.INTERMEDIATE  # beginner + 1
 
 
 def test_no_seniority_keeps_template_levels(graph, catalog) -> None:
@@ -413,3 +413,81 @@ def test_out_of_scope_message_quotes_the_users_goal(graph, catalog) -> None:
         "Accounting in Petrol sector", [], graph=graph, catalog=catalog, advisor=FailingAdvisor()
     )
     assert report.message.startswith("We couldn't match “Accounting in Petrol sector”")
+
+
+def test_in_path_flags_follow_the_users_choices(graph, catalog, php_dev) -> None:
+    advisor = StubAdvisor(
+        GoalSuggestion(
+            in_scope=True,
+            reason="ok",
+            skills=[
+                SuggestedSkill(skill_id=LINUX, min_level=Level.BEGINNER, reason="servers"),
+                SuggestedSkill(skill_id=97, min_level=Level.BEGINNER, reason="scripts"),
+            ],
+        )
+    )
+    report = analyze(
+        "Backend Python developer",
+        php_dev,
+        graph=graph,
+        catalog=catalog,
+        advisor=advisor,
+        added=[LINUX],
+    )
+    items = {i.name: i for i in report.items}
+    assert items["Python"].in_path  # required gap
+    assert not items["Git"].in_path  # already have it
+    assert items["Linux"].in_path and not items["Linux"].optional  # recommendation added
+    assert not items["Bash"].in_path and items["Bash"].optional  # recommendation not added
+
+
+def test_reports_saved_before_in_path_get_the_default_rule() -> None:
+    from beyond_path.models import GapItem
+
+    old = {
+        "skill_id": 75,
+        "name": "Python",
+        "required_level": "advanced",
+        "current_level": None,
+        "status": "missing",
+        "source": "template",
+    }
+    assert GapItem.model_validate(old).in_path
+    assert not GapItem.model_validate({**old, "source": "ai"}).in_path
+    assert not GapItem.model_validate({**old, "status": "has", "current_level": "expert"}).in_path
+    assert not GapItem.model_validate({**old, "in_path": False}).in_path
+
+
+def test_every_template_skill_explains_why(catalog) -> None:
+    assert not [(t.id, r.skill_id) for t in catalog.templates for r in t.skills if not r.why]
+
+
+def test_template_reason_is_shown_and_js_developer_likely_knows_typescript(graph, catalog) -> None:
+    from beyond_path.inference import load_rules
+    from beyond_path.main import RULES_FILE
+
+    js = [ProfileSkill(skill_id=7, name="JavaScript", level=Level.ADVANCED, years=5)]
+    report = analyze(
+        "Backend Node.js developer",
+        js,
+        graph=graph,
+        catalog=catalog,
+        advisor=FailingAdvisor(),
+        rules=load_rules(RULES_FILE),
+    )
+    items = {i.name: i for i in report.items}
+    assert items["Express.js"].note.startswith("The baseline Node.js web framework")
+    typescript = items["TypeScript"]
+    assert typescript.status is GapStatus.BELOW_LEVEL  # likely beginner, needs intermediate
+    assert typescript.current_level is Level.BEGINNER
+    assert "JavaScript" in typescript.note
+
+
+def test_qa_template_needs_javascript_not_typescript(graph, catalog) -> None:
+    js = [ProfileSkill(skill_id=7, name="JavaScript", level=Level.ADVANCED, years=5)]
+    report = analyze(
+        "QA automation engineer", js, graph=graph, catalog=catalog, advisor=FailingAdvisor()
+    )
+    items = {i.name: i for i in report.items}
+    assert "TypeScript" not in items
+    assert items["JavaScript"].status is GapStatus.HAS

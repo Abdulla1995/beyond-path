@@ -67,11 +67,16 @@ def test_junior_gets_no_transfer_rules(graph, rules) -> None:
     assert REST_API not in infer_known([php(Level.BEGINNER, 0.5)], graph, rules)
 
 
-def test_child_skill_implies_parent_one_level_lower(graph, rules) -> None:
+def test_child_skill_implies_parent_at_the_same_level(graph, rules) -> None:
     laravel = ProfileSkill(skill_id=LARAVEL, name="Laravel", level=Level.ADVANCED, years=3)
     inferred = infer_known([laravel], graph, rules)
-    assert inferred[PHP].level is Level.INTERMEDIATE
+    assert inferred[PHP].level is Level.ADVANCED
     assert "Laravel" in inferred[PHP].reason
+
+
+def test_node_developer_likely_knows_javascript_at_the_same_level(graph, rules) -> None:
+    node = ProfileSkill(skill_id=33, name="Node.js", level=Level.INTERMEDIATE, years=2)
+    assert infer_known([node], graph, rules)[7].level is Level.INTERMEDIATE
 
 
 def test_entered_skills_are_never_inferred(graph, rules) -> None:

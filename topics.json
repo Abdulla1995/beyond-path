@@ -1,0 +1,69 @@
+{
+  "52": [
+    {"title": "Syntax, types and the toolchain (go run, go fmt)", "weight": 0.15},
+    {"title": "Structs, methods and implicit interfaces", "weight": 0.15},
+    {"title": "Errors as values and defer/panic/recover", "weight": 0.1},
+    {"title": "Goroutines, channels and select", "weight": 0.2},
+    {"title": "Modules, packages and project layout", "weight": 0.1},
+    {"title": "Testing and benchmarks with go test", "weight": 0.1},
+    {"title": "HTTP services with net/http and JSON", "weight": 0.2, "familiar_if": [377, 221]}
+  ],
+  "75": [
+    {"title": "Syntax, data types and comprehensions", "weight": 0.2},
+    {"title": "Functions, modules and packages (pip, venv)", "weight": 0.15},
+    {"title": "Classes, dataclasses and typing", "weight": 0.2},
+    {"title": "Errors, context managers and iterators", "weight": 0.15},
+    {"title": "Testing with pytest", "weight": 0.1},
+    {"title": "Async basics and a small CLI or API project", "weight": 0.2}
+  ],
+  "26": [
+    {"title": "Types, interfaces and type inference", "weight": 0.25, "familiar_if": [7]},
+    {"title": "Generics and utility types", "weight": 0.2},
+    {"title": "Narrowing, unions and discriminated unions", "weight": 0.2},
+    {"title": "tsconfig, modules and tooling", "weight": 0.15},
+    {"title": "Typing a real project end to end", "weight": 0.2}
+  ],
+  "430": [
+    {"title": "Routes, path and query parameters", "weight": 0.2, "familiar_if": [377]},
+    {"title": "Pydantic models and validation", "weight": 0.25},
+    {"title": "Dependencies and settings", "weight": 0.15},
+    {"title": "Databases with SQLAlchemy or SQLModel", "weight": 0.2, "familiar_if": [92, 14, 5]},
+    {"title": "Testing and deploying a FastAPI service", "weight": 0.2}
+  ],
+  "13": [
+    {"title": "Images, containers and the Dockerfile", "weight": 0.35},
+    {"title": "Volumes, networks and environment config", "weight": 0.25},
+    {"title": "docker compose for multi-service apps", "weight": 0.25},
+    {"title": "Small, secure production images", "weight": 0.15}
+  ],
+  "88": [
+    {"title": "Pods, deployments and services", "weight": 0.3},
+    {"title": "ConfigMaps, secrets and probes", "weight": 0.2},
+    {"title": "Ingress and networking", "weight": 0.2},
+    {"title": "Helm and deploying a real app", "weight": 0.3}
+  ],
+  "14": [
+    {"title": "SQL refresher: joins, indexes, transactions", "weight": 0.25, "familiar_if": [92, 5, 68, 277]},
+    {"title": "PostgreSQL types: JSONB, arrays, enums", "weight": 0.25},
+    {"title": "Query plans and performance (EXPLAIN)", "weight": 0.25},
+    {"title": "Migrations, backups and roles", "weight": 0.25}
+  ],
+  "9": [
+    {"title": "Components, JSX and props", "weight": 0.2},
+    {"title": "State and hooks (useState, useEffect)", "weight": 0.25},
+    {"title": "Forms, lists and data fetching", "weight": 0.2, "familiar_if": [377]},
+    {"title": "Routing and app structure", "weight": 0.15},
+    {"title": "Testing and a small app project", "weight": 0.2}
+  ],
+  "186": [
+    {"title": "Syntax, null safety and collections", "weight": 0.35},
+    {"title": "Classes, mixins and async/await", "weight": 0.35},
+    {"title": "Packages and tooling (pub)", "weight": 0.3}
+  ],
+  "42": [
+    {"title": "Widgets, layout and navigation", "weight": 0.3},
+    {"title": "State management", "weight": 0.25},
+    {"title": "Calling APIs and local storage", "weight": 0.2, "familiar_if": [377]},
+    {"title": "Publishing an app to a store", "weight": 0.25}
+  ]
+}

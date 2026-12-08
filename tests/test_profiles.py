@@ -30,7 +30,7 @@ AYSEL = {
         {"skill_id": 1, "name": "PHP", "level": "expert", "years": 5},
         {"skill_id": None, "name": "Rust", "level": "beginner", "years": 0.5},
     ],
-    "removed": [19],
+    "removed": [13],
 }
 
 
@@ -43,7 +43,7 @@ def test_store_round_trip_keeps_skill_order_and_custom_skills(tmp_path) -> None:
     assert [s.name for s in loaded.skills] == ["PHP", "Rust"]
     assert loaded.skills[1].skill_id is None
     assert loaded.skills[0].level is Level.EXPERT
-    assert loaded.removed == [19]
+    assert loaded.removed == [13]
 
 
 def test_update_replaces_skills(tmp_path) -> None:
@@ -74,7 +74,7 @@ def test_saved_analysis_is_stored_and_uses_background() -> None:
 
     report = client.post(f"/api/profiles/{profile_id}/analysis").json()
     assert report["matched_template"] == "Backend Python developer"
-    assert [s["name"] for s in report["skipped"]] == ["Redis"]
+    assert [s["name"] for s in report["skipped"]] == ["Docker"]
     assert advisor.background.total_years == 6
     assert "Laravel" in advisor.background.experience
 
@@ -94,3 +94,33 @@ def test_experience_summary_is_limited() -> None:
     client = TestClient(create_app(advisor=RecordingAdvisor()))
     response = client.post("/api/profiles", json={**AYSEL, "experience": "x" * 501})
     assert response.status_code == 422
+
+
+class CountingAdvisor:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def suggest(self, goal, template, profile, background=None) -> GoalSuggestion:
+        self.calls += 1
+        return GoalSuggestion(in_scope=True, reason="ok")
+
+
+def test_goal_edits_reuse_the_saved_ai_answer() -> None:
+    advisor = CountingAdvisor()
+    app = create_app(advisor=advisor)
+    app.state.advisor._ttl = 0  # no in-memory cache: only the saved answer can avoid a call
+    client = TestClient(app)
+    profile_id = client.post("/api/profiles", json=AYSEL).json()["id"]
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    assert advisor.calls == 1
+
+    client.put(f"/api/profiles/{profile_id}", json={**AYSEL, "removed": [19, 13]})
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    assert advisor.calls == 1  # a skip doesn't ask the AI again
+
+    client.put(f"/api/profiles/{profile_id}", json={**AYSEL, "total_years": 8})
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    assert advisor.calls == 2  # changed experience does
+
+    client.post(f"/api/profiles/{profile_id}/analysis", params={"refresh_ai": True})
+    assert advisor.calls == 3  # and so does an explicit refresh

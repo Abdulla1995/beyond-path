@@ -1,7 +1,7 @@
 """Skills a user likely knows but didn't enter (see D4).
 
 Two rule-based sources, so this works without the LLM:
-- the graph: knowing a child skill implies its parent one level lower;
+- the graph: knowing a child skill implies its parent at the same level;
 - transfer rules: experience in an area implies its everyday tools.
 """
 
@@ -56,12 +56,15 @@ def infer_known(
     for skill in profile:
         if skill.skill_id is None:
             continue
-        lower = Level.from_rank(skill.level.rank - 1)
+        # You can't work with Node.js at a level without knowing JavaScript that well.
         for parent in graph.ancestors(skill.skill_id):
             if graph.is_area(parent.id):
                 continue
-            reason = f"You know {skill.name}, which builds on {parent.name}."
-            offer(parent.id, Inferred(lower, reason))
+            reason = (
+                f"You know {skill.name} at {skill.level}, which is built on {parent.name}, "
+                f"so you likely know {parent.name} at least as well."
+            )
+            offer(parent.id, Inferred(skill.level, reason))
 
     for rule in rules:
         source = next(

@@ -1,11 +1,17 @@
-"""Stable AI answers: same goal and profile → same suggestion for a minute (see D5)."""
+"""Stable AI answers (see D5).
 
+- CachedAdvisor: same goal and profile → same suggestion for a minute, for any caller.
+- PinnedAdvisor: a saved profile keeps its AI suggestion until its goal, skills or
+  experience change, so skipping or adding goal skills never calls the LLM again.
+"""
+
+import json
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 
-from beyond_path.advisor import GoalSuggestion, SkillAdvisor, SkillMatch
+from beyond_path.advisor import GoalSuggestion, PathTips, SkillAdvisor, SkillMatch, StepDraft
 from beyond_path.models import Background, GoalTemplate, ProfileSkill
 
 type ProfileKey = tuple[tuple[int | None, str, str, float], ...]
@@ -41,7 +47,7 @@ class CachedAdvisor:
         self._max = max_entries
         self._ttl = ttl
         self._clock = clock
-        self._cache: OrderedDict[Hashable, tuple[float, GoalSuggestion | SkillMatch]] = (
+        self._cache: OrderedDict[Hashable, tuple[float, GoalSuggestion | SkillMatch | PathTips]] = (
             OrderedDict()
         )
         self._lock = threading.Lock()
@@ -63,6 +69,19 @@ class CachedAdvisor:
         if (hit := self._get(key)) is not None:
             return hit
         return self._put(key, self._inner.match_skill(text))
+
+    def plan_tips(
+        self,
+        goal: str,
+        steps: list[StepDraft],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> PathTips:
+        steps_key = tuple(s.model_dump_json() for s in steps)
+        key = ("plan", *goal_key(goal, profile, background), steps_key)
+        if (hit := self._get(key)) is not None:
+            return hit
+        return self._put(key, self._inner.plan_tips(goal, steps, profile, background))
 
     def forget(
         self, goal: str, profile: list[ProfileSkill], background: Background | None = None
@@ -90,3 +109,49 @@ class CachedAdvisor:
             while len(self._cache) > self._max:
                 self._cache.popitem(last=False)
         return value
+
+
+def suggestion_key(
+    goal: str, profile: list[ProfileSkill], background: Background | None = None
+) -> str:
+    """Stable text key for what the AI suggestion depends on."""
+    return json.dumps(goal_key(goal, profile, background))
+
+
+class PinnedAdvisor:
+    """Reuses a saved suggestion while its key matches; records new ones for saving."""
+
+    def __init__(
+        self, inner: SkillAdvisor, saved: GoalSuggestion | None, saved_key: str | None
+    ) -> None:
+        self._inner = inner
+        self.suggestion = saved
+        self.key = saved_key
+        self.reused = False
+
+    def suggest(
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> GoalSuggestion:
+        key = suggestion_key(goal, profile, background)
+        if self.suggestion is not None and key == self.key:
+            self.reused = True
+            return self.suggestion
+        self.suggestion = self._inner.suggest(goal, template, profile, background)
+        self.key = key
+        return self.suggestion
+
+    def match_skill(self, text: str) -> SkillMatch:
+        return self._inner.match_skill(text)
+
+    def plan_tips(
+        self,
+        goal: str,
+        steps: list[StepDraft],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> PathTips:
+        return self._inner.plan_tips(goal, steps, profile, background)
