@@ -257,3 +257,60 @@ def test_topics_reference_graph_skills(graph, topics) -> None:
     assert ids <= graph.skills.keys()
     for skill_id, ts in topics.items():
         assert sum(t.weight for t in ts) == pytest.approx(1), skill_id
+
+
+class CountingTips(TipAdvisor):
+    def __init__(self, tips: PathTips) -> None:
+        super().__init__(tips)
+        self.asked: list[list[str]] = []
+
+    def plan_tips(self, goal, steps, profile, background=None) -> PathTips:
+        self.asked.append([s.name for s in steps])
+        return super().plan_tips(goal, steps, profile, background)
+
+
+def test_rebuild_reuses_ai_output_so_hours_stay_the_same(graph, topics) -> None:
+    advisor = CountingTips(
+        PathTips(
+            steps=[
+                StepTip(
+                    skill_id=GOLANG,
+                    tip="Implicit interfaces.",
+                    familiar_topics=["Testing and benchmarks with go test"],
+                ),
+            ]
+        )
+    )
+    args = dict(graph=graph, topics=topics, advisor=advisor, today=lambda: TODAY)
+    r = report(item(GOLANG, "Golang", Level.INTERMEDIATE))
+    first = build_path(r, php_dev(), minutes_per_day=20, **args)
+
+    advisor.tips = PathTips(steps=[StepTip(skill_id=GOLANG, tip="Different.", familiar_topics=[])])
+    rebuilt = build_path(r, php_dev(), minutes_per_day=75, previous=first, **args)
+    assert advisor.asked == [["Golang"]]  # no second AI call
+    assert rebuilt.required_hours == first.required_hours
+    assert rebuilt.steps[0].tip == "Implicit interfaces."
+    assert rebuilt.required_sessions < first.required_sessions
+
+
+def test_rebuild_asks_the_ai_only_for_new_steps(graph, topics) -> None:
+    advisor = CountingTips(PathTips(steps=[StepTip(skill_id=GOLANG, tip="Go tip.")]))
+    args = dict(graph=graph, topics=topics, advisor=advisor, today=lambda: TODAY)
+    first = build_path(report(item(GOLANG, "Golang", Level.INTERMEDIATE)), php_dev(), **args)
+    advisor.tips = PathTips(steps=[StepTip(skill_id=13, tip="Docker tip.")])
+    rebuilt = build_path(
+        report(item(GOLANG, "Golang", Level.INTERMEDIATE), item(13, "Docker", Level.BEGINNER)),
+        php_dev(),
+        previous=first,
+        **args,
+    )
+    assert advisor.asked == [["Golang"], ["Docker"]]
+    assert [s.tip for s in rebuilt.steps] == ["Go tip.", "Docker tip."]
+
+
+def test_a_changed_level_asks_the_ai_again(graph, topics) -> None:
+    advisor = CountingTips(PathTips(steps=[StepTip(skill_id=GOLANG, tip="Go tip.")]))
+    args = dict(graph=graph, topics=topics, advisor=advisor, today=lambda: TODAY)
+    first = build_path(report(item(GOLANG, "Golang", Level.INTERMEDIATE)), php_dev(), **args)
+    build_path(report(item(GOLANG, "Golang", Level.ADVANCED)), php_dev(), previous=first, **args)
+    assert len(advisor.asked) == 2

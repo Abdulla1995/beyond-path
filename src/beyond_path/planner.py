@@ -130,6 +130,7 @@ def build_path(
     advisor: SkillAdvisor,
     background: Background | None = None,
     minutes_per_day: int = 20,
+    previous: LearningPath | None = None,
     today: Callable[[], date] = lambda: datetime.now(UTC).date(),
 ) -> LearningPath:
     background = background or Background()
@@ -141,18 +142,20 @@ def build_path(
 
     drafts = [_draft(item, profile, background, graph, topics) for item in ordered]
 
-    advisor_status = AdvisorStatus.USED
-    tips: dict[int, tuple[str, set[str]]] = {}
-    if drafts:
+    # Steps unchanged since the last path keep their AI tip and familiar topics, so a
+    # rebuild (e.g. new minutes per day) never changes hours; only new steps ask the AI.
+    tips = _reused_tips(previous, drafts)
+    to_ask = [d for d in drafts if d.item.skill_id not in tips]
+    advisor_status = AdvisorStatus.USED if tips else AdvisorStatus.SKIPPED
+    if to_ask:
         try:
             answer = advisor.plan_tips(
-                report.goal, [d.for_advisor() for d in drafts], profile, background
+                report.goal, [d.for_advisor() for d in to_ask], profile, background
             )
-            tips = _valid_tips(answer, drafts)
+            tips |= _valid_tips(answer, to_ask)
+            advisor_status = AdvisorStatus.USED
         except AdvisorError:
             advisor_status = AdvisorStatus.UNAVAILABLE
-    else:
-        advisor_status = AdvisorStatus.SKIPPED
 
     steps = [d.to_step(minutes_per_day, *tips.get(d.item.skill_id, (None, set()))) for d in drafts]
     required_sessions = sum(s.sessions for s in steps)
@@ -231,6 +234,29 @@ def _draft(
         topics=topics.get(item.skill_id, GENERIC_TOPICS),
         known_ids={p.skill_id for p in profile if p.skill_id is not None},
     )
+
+
+def _reused_tips(
+    previous: LearningPath | None, drafts: list[_Draft]
+) -> dict[int, tuple[str, set[str]]]:
+    """AI output from the previous path for steps whose skill, levels and topics are unchanged."""
+    if previous is None:
+        return {}
+    before = {step.skill_id: step for step in previous.steps}
+    reused = {}
+    for draft in drafts:
+        old = before.get(draft.item.skill_id)
+        same = (
+            old is not None
+            and old.tip is not None  # the AI answered last time
+            and old.from_level == draft.item.current_level
+            and old.to_level == draft.item.required_level
+            and [t.title for t in old.topics] == [t.title for t in draft.topics]
+        )
+        if same:
+            ai_familiar = {t.title for t in old.topics if t.note and t.note.startswith("AI:")}
+            reused[draft.item.skill_id] = (old.tip, ai_familiar)
+    return reused
 
 
 def _valid_tips(answer: PathTips, drafts: list[_Draft]) -> dict[int, tuple[str, set[str]]]:

@@ -17,6 +17,7 @@ from beyond_path.models import (
     PathChanges,
     ProfileSkill,
     ProgressReport,
+    RecentSession,
     StepProgress,
     TopicProgress,
 )
@@ -32,6 +33,7 @@ def compute_progress(
     *,
     today: date,
     studied: StudiedMinutes | None = None,
+    recent: list[tuple[int, str, datetime]] | None = None,
 ) -> ProgressReport:
     """Ticked topics count fully; logged sessions count toward the topic they were for."""
     studied = studied or {}
@@ -57,6 +59,7 @@ def compute_progress(
                     title=topic.title,
                     sessions_done=sessions_done,
                     sessions_total=total,
+                    sessions_logged=int(spent * 60 // minutes),
                     done=finished,
                 )
             )
@@ -89,13 +92,24 @@ def compute_progress(
 
     total_hours = hours_done + hours_left
     sessions_left = _sessions(hours_left, minutes)
-    activity = [at for topics in done.values() for at in topics.values()]
-    activity += [at for topics in studied.values() for _, at in topics.values()]
-    last = max(activity, default=None)
-    last_session = max(
-        (at for topics in studied.values() for spent, at in topics.values() if spent > 0),
-        default=None,
-    )
+    # Only this path's topics count: sessions from an earlier path stay stored but
+    # must not make today look studied.
+    in_path = {(step.skill_id, topic.title) for step in path.steps for topic in step.topics}
+    step_names = {step.skill_id: step.name for step in path.steps}
+    ticks = [
+        at
+        for sid, topics in done.items()
+        for title, at in topics.items()
+        if (sid, title) in in_path
+    ]
+    sessions = [
+        at
+        for sid, topics in studied.items()
+        for title, (spent, at) in topics.items()
+        if (sid, title) in in_path and spent > 0
+    ]
+    last = max(ticks + sessions, default=None)
+    last_session = max(sessions, default=None)
     finish = today + timedelta(days=sessions_left)
     return ProgressReport(
         percent=round(100 * hours_done / total_hours) if total_hours else 100,
@@ -107,6 +121,11 @@ def compute_progress(
         next=next_up,
         last_activity=last,
         last_session_at=last_session,
+        recent_sessions=[
+            RecentSession(skill_id=sid, step=step_names[sid], topic=title, at=at)
+            for sid, title, at in sorted(recent or [], key=lambda r: r[2])
+            if (sid, title) in in_path
+        ],
         message=_message(next_up, last, today, finish),
     )
 

@@ -195,6 +195,16 @@ class ProfileStore:
             ).fetchone()
         return row["total"]
 
+    def sessions_since(self, profile_id: str, since: datetime) -> list[tuple[int, str, datetime]]:
+        """Individual sessions after `since`: (skill id, topic, logged at)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT skill_id, topic, logged_at FROM study_sessions"
+                " WHERE profile_id = ? AND logged_at >= ? ORDER BY logged_at",
+                (profile_id, since.isoformat()),
+            ).fetchall()
+        return [(r["skill_id"], r["topic"], datetime.fromisoformat(r["logged_at"])) for r in rows]
+
     def studied_minutes(self, profile_id: str) -> dict[int, dict[str, tuple[int, datetime]]]:
         """Skill id → topic → (total minutes, time of the latest session)."""
         with self._connect() as conn:

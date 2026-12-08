@@ -22,7 +22,7 @@
       </label>
     </div>
     <label for="goal">Goal: a role, a project or a new stack</label>
-    <p class="hint" id="goal-hint">Start typing to pick a ready-made goal, or write your own (e.g. “learn Go”).</p>
+    <p class="hint info" id="goal-hint">Start typing to pick a ready-made goal, or write your own (e.g. “learn Go”).</p>
     <div class="picker goal-box">
       <input id="goal" aria-describedby="goal-hint" maxlength="200" autocomplete="off" role="combobox" aria-expanded="false"
              placeholder="Backend Python developer, learn Go, …">
@@ -45,7 +45,7 @@
     <ul id="skills" class="skill-list"><li class="empty">No skills yet.</li></ul>
 
     <h3><label for="experience">Your experience <span class="optional">(optional)</span></label></h3>
-    <p class="hint" id="experience-hint">Helps the AI tailor suggestions: what you built, your domain, your role.</p>
+    <p class="hint info" id="experience-hint">Helps the AI tailor suggestions: what you built, your domain, your role.</p>
     <textarea id="experience" rows="2" maxlength="500" aria-describedby="experience-hint"
               placeholder="e.g. Backend developer at a bank, built REST APIs and payment integrations in Laravel."></textarea>
   </section>
@@ -65,7 +65,7 @@
       <div id="gap-result"></div>
       <div id="gap-add" hidden>
         <h3>Want to learn something else too?</h3>
-        <p class="hint">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
+        <p class="hint info">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
         <div class="picker" id="goal-picker"></div>
         <div id="pending-adds" class="skipped"></div>
       </div>
@@ -78,7 +78,7 @@
 
   <section class="card" id="path-card" aria-labelledby="path-h" hidden>
     <h2 id="path-h">3. Learning path</h2>
-    <p class="hint">Steps in order, with how long they'll take at your own pace.</p>
+    <p class="hint info">Your steps in the order to learn them, and how long each takes at your daily pace.</p>
     <div class="row path-controls">
       <label class="narrow">Minutes per day
         <span class="suffix"><input id="minutes" type="number" min="5" max="480" step="5" value="20"> min</span>

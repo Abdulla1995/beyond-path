@@ -245,3 +245,25 @@ td .tag.ai { margin-left: 6px; }
 .studied { color: var(--has); font-weight: 600; }
 .complete { margin-top: 10px; }
 .complete p { margin: 0 0 6px; }
+
+.order-checking {
+  display: flex; align-items: center; gap: 8px; list-style: none;
+  padding: 6px 0; font-size: 13px; color: var(--muted);
+}
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+.path-summary p { margin: 0 0 4px; }
+.path-summary { margin: 14px 0 6px; }
+.path-summary .path-total { color: var(--missing); font-size: 18px; font-weight: 700; }
+
+/* Explanatory lines start with an info icon; warnings with a warning sign. */
+.hint.info::before, .hint.warn-note::before {
+  display: inline-block; margin-right: 6px; font-style: normal; font-weight: 600;
+}
+.hint.info::before { content: "ⓘ"; color: var(--accent); }
+.hint.warn-note::before { content: "⚠"; }

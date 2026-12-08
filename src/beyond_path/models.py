@@ -207,8 +207,9 @@ class TopicDone(BaseModel):
 
 class TopicProgress(BaseModel):
     title: str
-    sessions_done: int
+    sessions_done: int = Field(description="Toward the topic; all of them once it's done")
     sessions_total: int
+    sessions_logged: int = Field(0, description="Sessions actually logged, ticked or not")
     done: bool
 
 
@@ -240,6 +241,13 @@ class SessionDone(BaseModel):
     undo: bool = Field(False, description="Take back one session logged by mistake")
 
 
+class RecentSession(BaseModel):
+    skill_id: int
+    step: str
+    topic: str
+    at: datetime
+
+
 class ProgressReport(BaseModel):
     percent: int
     hours_done: float
@@ -252,6 +260,10 @@ class ProgressReport(BaseModel):
     next: NextUp | None
     last_activity: datetime | None
     last_session_at: datetime | None = Field(None, description="Last logged study session")
+    recent_sessions: list["RecentSession"] = Field(
+        default_factory=list,
+        description="Sessions of the last two days on this path; the page counts its own today",
+    )
     message: str | None = None
 
 

@@ -266,3 +266,23 @@ def test_old_study_time_totals_move_into_the_session_log(tmp_path) -> None:
     with sqlite3.connect(db) as conn:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert "study_time" not in tables
+
+
+def test_sessions_outside_the_current_path_do_not_count_as_today() -> None:
+    studied = {521: {"Basics and setup": (120, at(8))}}  # an earlier path's topic
+    report = compute_progress(path(GO), {}, studied=studied, today=TODAY)
+    assert report.last_session_at is None
+    assert report.last_activity is None
+    assert report.message.startswith("Start with")
+
+
+def test_ticked_topics_report_only_really_logged_sessions() -> None:
+    done = {52: {"Syntax": at(8), "Interfaces": at(8)}}
+    studied = {52: {"Interfaces": (60, at(8))}}
+    recent = [(52, "Interfaces", at(8)), (52, "Interfaces", at(8)), (521, "Other path", at(8))]
+    report = compute_progress(path(GO), done, studied=studied, recent=recent, today=TODAY)
+    syntax, interfaces = report.steps[0].topics[:2]
+    assert (syntax.done, syntax.sessions_logged) == (True, 0)
+    assert (interfaces.done, interfaces.sessions_logged) == (True, 3)
+    assert [r.topic for r in report.recent_sessions] == ["Interfaces", "Interfaces"]
+    assert report.recent_sessions[0].step == "Golang"  # the other path's session doesn't count

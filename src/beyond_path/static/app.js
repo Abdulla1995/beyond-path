@@ -289,7 +289,7 @@ function renderGap(report) {
       `${toLearn.length} to learn · ${recommended.length} recommended by AI · ${covered.length} already covered`),
 
     el("h3", {}, "To learn"),
-    el("p", { class: "hint" }, "Only these skills go into your learning path."),
+    el("p", { class: "hint info" }, "Only these skills go into your learning path."),
     toLearn.length
       ? table(["Skill", "Needed level", "Your level", "Status", ""], toLearn.map((item) =>
           row(item, nameCell(item),
@@ -297,11 +297,11 @@ function renderGap(report) {
             el("td", {}, item.current_level ?? "—"),
             el("td", { class: `status ${item.status}` }, STATUS_LABEL[item.status]),
             el("td", { class: "actions" }, knowButton(item), skipButton(item)))))
-      : el("p", { class: "hint" }, "Nothing to learn for this goal. You already cover it!"),
+      : el("p", { class: "hint info" }, "Nothing to learn for this goal. You already cover it!"),
 
     recommended.length ? el("h3", {}, "Recommended by AI") : null,
     recommended.length
-      ? el("p", { class: "hint" }, "Optional extras, not in your path. Add the ones you want.")
+      ? el("p", { class: "hint info" }, "Optional extras, not in your path. Add the ones you want.")
       : null,
     recommended.length
       ? table(["Skill", "Suggested level", ""], recommended.map((item) =>
@@ -312,7 +312,7 @@ function renderGap(report) {
 
     covered.length ? el("h3", {}, "You already have this") : null,
     covered.length
-      ? el("p", { class: "hint" }, "Not in your path. Choose “Learn it anyway” if you want to practise one.")
+      ? el("p", { class: "hint info" }, "Not in your path. Choose “Learn it anyway” if you want to practise one.")
       : null,
     covered.length
       ? table(["Skill", "Your level", "Status", ""], covered.map((item) =>
@@ -351,7 +351,7 @@ function renderSkipped(skipped) {
       el("span", { class: "chip" }, s.name,
         el("button", { type: "button", class: "link",
                        onclick: (e) => restoreSkill(s.skill_id, e.currentTarget) }, "Restore"))),
-    core ? el("p", { class: "hint" },
+    core ? el("p", { class: "hint warn-note" },
       `You skipped ${core} core skill${core > 1 ? "s" : ""} of this goal; your path will be less complete.`) : null);
 }
 
@@ -537,16 +537,22 @@ async function onTopicToggle(box, skillId, topic) {
   if (!done) return markTopic(skillId, topic, false);
   box.checked = false;
   box.disabled = true;
+  // The AI may take a few seconds to write its argument: show that something is happening.
+  const loading = el("li", { class: "order-checking", role: "status" },
+    el("span", { class: "spinner", "aria-hidden": "true" }), "Checking the order…");
+  box.closest("li").after(loading);
   try {
     const check = await api(`/api/profiles/${profile.id}/progress/check-order`, {
       method: "POST",
       body: JSON.stringify({ skill_id: skillId, topic }),
     });
+    loading.remove();
     if (check.ok) return markTopic(skillId, topic, true);
     showOrderArgument(box.closest("li"), check, () => markTopic(skillId, topic, true));
   } catch (err) {
     pathBanner("warn", err.message);
   } finally {
+    loading.remove();
     box.disabled = false;
   }
 }
@@ -586,7 +592,15 @@ function renderProgress(progress) {
   const next = progress.next;
   const minutes = view.path.minutes_per_day;
   // "Today" is the learner's own date, not the server's.
-  const studiedToday = progress.last_session_at && sameDay(new Date(progress.last_session_at), new Date());
+  const now = new Date();
+  const today = progress.recent_sessions.filter((r) => sameDay(new Date(r.at), now));
+  const studiedToday = today.length > 0;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const todayTopics = new Set(today.map((r) => `${r.skill_id}|${r.topic}`));
+  // Say where today's sessions went: "Next up" may have moved since.
+  const todayText = todayTopics.size === 1
+    ? `${plural(today.length, "session")} on ${today[0].topic}`
+    : `${plural(today.length, "session")} on ${todayTopics.size} topics`;
   const undo = view.lastSession
     ? el("button", { type: "button", class: "link", title: "Take back the last session",
                      onclick: () => logSession({ undo: true }) }, "Undo")
@@ -611,7 +625,7 @@ function renderProgress(progress) {
               ` · session ${Math.min(next.sessions_done + 1, next.sessions_total)} of ${next.sessions_total}`)),
           studiedToday
             ? el("span", { class: "session-actions" },
-                el("span", { class: "studied" }, "✓ You studied today"), undo,
+                el("span", { class: "studied" }, `✓ You studied today · ${todayText}`), undo,
                 el("button", { type: "button", class: "link", onclick: () => logSession() },
                   "Log another session"))
             : el("span", { class: "session-actions" }, undo,
@@ -625,7 +639,7 @@ function renderComplete() {
   return el("div", { class: "complete" },
     el("p", {}, el("strong", {}, "🎉 Path complete!"),
       ` You've finished every step toward “${view.path.goal}”.`),
-    el("p", { class: "hint" },
+    el("p", { class: "hint info" },
       "Run the analysis again to confirm your new levels, add a recommended skill, or set your next goal."),
     el("div", { class: "order-actions" },
       el("button", { type: "button", class: "primary", onclick: reviewGap }, "Review my gap analysis"),
@@ -643,10 +657,41 @@ function newGoal() {
   $("goal").select();
 }
 
+// A done topic shows what was really logged, never "33/33" for a plain tick.
 function topicTime(topic, tp) {
   if (!tp) return hoursText(topic.hours);
+  const plural = (n) => `${n} session${n === 1 ? "" : "s"}`;
+  if (tp.done) {
+    return `${hoursText(topic.hours)} · ✓ done` + (tp.sessions_logged ? ` · ${plural(tp.sessions_logged)} logged` : "");
+  }
   const sessions = tp.sessions_done ? `${tp.sessions_done}/${tp.sessions_total}` : `${tp.sessions_total}`;
   return `${hoursText(topic.hours)} · ${sessions} sessions`;
+}
+
+// "922 sessions" means little; say it in calendar time, with the end date, and show
+// what more daily time would change.
+function durationText(days) {
+  if (days < 14) return `${days} day${days === 1 ? "" : "s"}`;
+  if (days < 60) return `about ${Math.round(days / 7)} weeks`;
+  const months = Math.round(days / 30.4);
+  if (months < 18) return `about ${months} months`;
+  const years = Math.floor(months / 12);
+  const rest = months % 12;
+  return `about ${years} year${years === 1 ? "" : "s"}${rest ? ` ${rest} month${rest === 1 ? "" : "s"}` : ""}`;
+}
+
+function renderPathSummary(path) {
+  const hours = path.required_hours;
+  const days = path.required_sessions;
+  const faster = [30, 60, 90].find((m) => m > path.minutes_per_day);
+  return el("div", { class: "path-summary" },
+    el("p", { class: "path-total" }, `${hoursText(hours)} of learning`),
+    el("p", {}, `At ${path.minutes_per_day} min a day: ${days} sessions, ${durationText(days)}, `,
+      el("strong", {}, `done around ${dateText(path.finish_date)}`), "."),
+    faster && days > 0
+      ? el("p", { class: "hint info" },
+          `With ${faster} min a day it would take ${durationText(Math.ceil((hours * 60) / faster))}.`)
+      : null);
 }
 
 function renderChanges(changes) {
@@ -704,11 +749,13 @@ function renderPath(path = view.path) {
 
   $("path-result").replaceChildren(...[
     renderChanges(path.changes),
-    el("p", { class: "path-summary" },
-      el("strong", {}, `${hoursText(path.required_hours)} · ${path.required_sessions} sessions of ${path.minutes_per_day} min`),
-      ` in total, one session a day.`),
+    renderPathSummary(path),
     path.already_known.length
-      ? el("p", { class: "hint" }, `Skipped because you likely know them: ${path.already_known.join(", ")}.`)
+      ? el("p", { class: "hint info" },
+          `Not in your path because you likely know ${path.already_known.length === 1 ? "it" : "them"} ` +
+          `already: ${path.already_known.join(", ")}. Wrong? `,
+          el("button", { type: "button", class: "link", onclick: reviewGap }, "Use “Learn it anyway”"),
+          " in the gap analysis.")
       : null,
     renderProgress(progress),
     el("ol", { class: "steps" }, path.steps.map(stepItem)),

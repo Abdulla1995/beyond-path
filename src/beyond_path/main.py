@@ -1,6 +1,6 @@
 import math
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -171,6 +171,7 @@ def create_app(
             advisor=state.advisor,
             background=Background(total_years=profile.total_years, experience=profile.experience),
             minutes_per_day=minutes_per_day,
+            previous=profile.last_path,
         )
         path.changes = diff_paths(profile.last_path, path, state.store.done_topics(profile_id))
         state.store.save_path(profile_id, path)
@@ -253,6 +254,7 @@ def _progress(state: State, profile_id: str, path: LearningPath) -> ProgressRepo
         path,
         state.store.done_topics(profile_id),
         studied=state.store.studied_minutes(profile_id),
+        recent=state.store.sessions_since(profile_id, datetime.now(UTC) - timedelta(days=2)),
         today=_today(),
     )
 
