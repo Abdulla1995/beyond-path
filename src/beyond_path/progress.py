@@ -11,6 +11,7 @@ from beyond_path.advisor import AdvisorError, SkillAdvisor
 from beyond_path.models import (
     AdvisorStatus,
     Background,
+    CatchUp,
     LearningPath,
     Level,
     NextUp,
@@ -142,6 +143,7 @@ def compute_progress(
             if (sid, title) in in_path
         ],
         message=_message(next_up, last, today, finish),
+        catch_up=_catch_up(path, hours_left, finish, today) if next_up else None,
     )
 
 
@@ -169,6 +171,27 @@ def diff_paths(
         removed=[name for sid, name in old_ids.items() if sid not in new_ids],
         carried_topics=carried,
     )
+
+
+MAX_MINUTES_PER_DAY = 480
+
+
+def _catch_up(path: LearningPath, hours_left: float, finish: date, today: date) -> CatchUp | None:
+    """Missed days push the finish date past the plan: say how far, and what keeps the plan.
+
+    Studying on each of the days left until the planned date fits the remaining hours if
+    each session is hours left ÷ days left, rounded up to 5 minutes.
+    """
+    behind = (finish - path.finish_date).days
+    if behind <= 0:
+        return None
+    days_left = (path.finish_date - today).days
+    minutes = None
+    if days_left > 0:
+        needed = math.ceil(round(hours_left * 60, 6) / days_left / 5) * 5
+        if needed <= MAX_MINUTES_PER_DAY:
+            minutes = max(needed, path.minutes_per_day + 5)
+    return CatchUp(planned_finish=path.finish_date, days_behind=behind, minutes_per_day=minutes)
 
 
 def _sessions(hours: float, minutes_per_day: int) -> int:

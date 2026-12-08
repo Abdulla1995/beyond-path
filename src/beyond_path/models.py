@@ -108,6 +108,7 @@ class AdvisorStatus(StrEnum):
 class GapReport(BaseModel):
     goal: str
     matched_template: str | None
+    template_by_ai: bool = Field(False, description="The AI matched the goal to a template")
     area: str | None = None
     seniority: str | None = None
     in_scope: bool
@@ -273,6 +274,16 @@ class RecentSession(BaseModel):
     at: datetime
 
 
+class CatchUp(BaseModel):
+    """Behind the date planned when the path was built, and how to get back on it."""
+
+    planned_finish: date
+    days_behind: int
+    minutes_per_day: int | None = Field(
+        description="Daily minutes that keep the planned date; None if it can't be kept"
+    )
+
+
 class ProgressReport(BaseModel):
     percent: int
     hours_done: float
@@ -290,6 +301,7 @@ class ProgressReport(BaseModel):
         description="Sessions of the last two days on this path; the page counts its own today",
     )
     message: str | None = None
+    catch_up: CatchUp | None = None
 
 
 class OrderCheck(BaseModel):

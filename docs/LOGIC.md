@@ -133,8 +133,15 @@ So changing minutes per day only changes sessions and dates, never the hours.
 - **Ticking a topic** marks it done. Unticking keeps the logged sessions (it goes back to the last
   session), so an accidental click never loses work.
 - A topic is done when it's ticked **or** its logged time reaches its hours.
+- **Demo buttons:** **Skip 3 days for DEMO** moves the plan and history 3 days back, to show
+  the catch-up advice; **Mark as done for DEMO** ticks every topic, to show "Path complete".
 - **% done, hours left, next topic and finish date** are always counted from today. A missed day
   never breaks anything: "Welcome back! Nothing is lost after 3 days away…", and the date moves.
+- **Behind the plan:** each path has a planned date (when the work left at build time ends).
+  If missed days push the finish date past it, the page says "You're 3 days behind your plan"
+  and offers **Keep my date** (daily minutes = hours left ÷ days left, rounded up to 5, at most
+  480) or **Move my date** (same minutes, the new date becomes the plan). Both rebuild the path
+  with the same hours.
 - **"Studied today"** counts only today's sessions on this path's topics.
 - **Path changes:** a rebuilt path says which steps were kept, added or removed, and how many
   finished topics carried over. Done topics are matched by skill and topic title.
@@ -182,5 +189,5 @@ picks **Tick it anyway** or **Keep the order**: the agent argues, the user decid
 | 0:40–1:10 | Gap analysis | REST API and Git under *likely know*; Python, FastAPI, PostgreSQL to learn; AI extras. Skip one with ✕, click **Update analysis**. |
 | 1:10–1:45 | **Build my path** | Order (Python before FastAPI), hours and finish date. Hover **?**: "60 h from scratch, −30% because you program in PHP, −10% for 9 years, AI adjusted". Show a tip and a project idea. |
 | 1:45–2:15 | Progress | Click **I did today's 60 min**, then Undo. Tick the last topic of a step first: the agent argues; click **Tick it anyway**. |
-| 2:15–2:35 | Change the path | Change minutes per day and rebuild: hours stay, dates move, "finished topics still count". |
+| 2:15–2:35 | Missed days | Click **Skip 3 days for DEMO**: "3 days behind your plan". Click **Keep my date**: more minutes a day, same hours, the date holds. |
 | 2:35–3:00 | Flip the **AI** switch off | Re-run the analysis and the path: rule-based result with the "unavailable" note. "Every AI feature has a fallback." Switch back on. |

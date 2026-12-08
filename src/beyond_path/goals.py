@@ -111,6 +111,9 @@ class GoalCatalog:
     def from_file(cls, path: Path) -> "GoalCatalog":
         return cls(_templates.validate_json(path.read_bytes()))
 
+    def get(self, template_id: str) -> GoalTemplate | None:
+        return next((t for t in self.templates if t.id == template_id), None)
+
     def match(self, goal: str) -> GoalTemplate | None:
         """Exact title/alias match, then one contained in a longer sentence
         ("To be a backend python developer"), then a close fuzzy match for typos."""

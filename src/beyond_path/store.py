@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from beyond_path.advisor import GoalSuggestion
@@ -140,6 +140,28 @@ class ProfileStore:
                 "UPDATE profiles SET ai_suggestion = ?, ai_key = ? WHERE id = ?",
                 (suggestion.model_dump_json(), key, profile_id),
             )
+
+    def shift_history(self, profile_id: str, delta: timedelta) -> None:
+        """Move every session and tick back in time (the demo's "skip days")."""
+        with self._connect() as conn:
+            for row in conn.execute(
+                "SELECT id, logged_at FROM study_sessions WHERE profile_id = ?", (profile_id,)
+            ).fetchall():
+                at = datetime.fromisoformat(row["logged_at"]) - delta
+                conn.execute(
+                    "UPDATE study_sessions SET logged_at = ? WHERE id = ?",
+                    (at.isoformat(), row["id"]),
+                )
+            for row in conn.execute(
+                "SELECT skill_id, topic, done_at FROM progress WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchall():
+                at = datetime.fromisoformat(row["done_at"]) - delta
+                conn.execute(
+                    "UPDATE progress SET done_at = ?"
+                    " WHERE profile_id = ? AND skill_id = ? AND topic = ?",
+                    (at.isoformat(), profile_id, row["skill_id"], row["topic"]),
+                )
 
     def save_path(self, profile_id: str, path: LearningPath) -> None:
         with self._connect() as conn:

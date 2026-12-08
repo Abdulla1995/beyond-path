@@ -99,7 +99,12 @@ def create_app(
     app.state.topics = load_topics(TOPICS_FILE)
     app.state.store = ProfileStore(db_file or DB_FILE)
     app.state.advisor = CachedAdvisor(
-        advisor or ClaudeAdvisor(graph, model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL))
+        advisor
+        or ClaudeAdvisor(
+            graph,
+            model=os.environ.get("BEYOND_PATH_MODEL", DEFAULT_MODEL),
+            goals=app.state.catalog.templates,
+        )
     )
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
@@ -190,6 +195,8 @@ def create_app(
             state.store.done_topics(profile_id),
             state.store.done_levels(profile_id),
         )
+        # The plan is when the work still left ends: finished topics take no more days.
+        path.finish_date = _progress(state, profile_id, path).finish_date
         state.store.save_path(profile_id, path)
         return path
 
@@ -217,6 +224,31 @@ def create_app(
             sessions = math.ceil(round(topic.hours * 60, 6) / path.minutes_per_day)
             last_session = (sessions - 1) * path.minutes_per_day
             state.store.cap_minutes(profile_id, body.skill_id, body.topic, last_session)
+        return _progress(state, profile_id, path)
+
+    @app.post("/api/profiles/{profile_id}/progress/complete")
+    def complete_path(profile_id: str, request: Request) -> ProgressReport:
+        """Tick every topic, e.g. for someone who already finished the path elsewhere."""
+        state = request.app.state
+        path = _path_of(_found(state.store.get(profile_id)))
+        for step in path.steps:
+            for topic in step.topics:
+                state.store.set_topic(profile_id, step.skill_id, topic.title, True, step.to_level)
+        return _progress(state, profile_id, path)
+
+    @app.post("/api/profiles/{profile_id}/demo/skip-days")
+    def skip_days(
+        profile_id: str, request: Request, days: Annotated[int, Query(ge=1, le=30)] = 3
+    ) -> ProgressReport:
+        """Demo only: act as if the path was built and studied `days` earlier, so missed
+        days and the catch-up advice can be shown without waiting."""
+        state = request.app.state
+        path = _path_of(_found(state.store.get(profile_id)))
+        delta = timedelta(days=days)
+        state.store.shift_history(profile_id, delta)
+        path.created_at -= delta
+        path.finish_date -= delta
+        state.store.save_path(profile_id, path)
         return _progress(state, profile_id, path)
 
     @app.post("/api/profiles/{profile_id}/progress/check-order")

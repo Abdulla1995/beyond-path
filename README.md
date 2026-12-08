@@ -42,7 +42,7 @@ fallback without restarting the server.
 | **Skill profile** | Skills with level and years, total experience, a short experience summary and a goal. Saved in SQLite; the profile link (`?profile=…`) brings you back. |
 | **Gap analysis** | Matches the goal to a reviewed template (10 roles) or a stack in the graph, adjusts levels for "junior"/"senior", and marks each skill as *you have it*, *likely known* (inferred from the graph, transfer rules or the AI) or *to learn*. Skills can be added, skipped or marked "I know this". |
 | **Learning path** | Orders steps so parents come first (Python before FastAPI), gives each step topics and hours, and turns hours into daily sessions and a finish date. Every step shows how its hours were calculated. |
-| **Progress check** | Tick topics or log "I did today's session". Shows % done, what's next and the new finish date; a missed day just moves the date. Rebuilding the path keeps finished topics and says what changed. |
+| **Progress check** | Tick topics or log "I did today's session". Shows % done, what's next and the finish date. After missed days it says how far behind the plan you are and offers to keep the date (more minutes a day) or move it. Rebuilding the path keeps finished topics and says what changed. |
 | **Agent feature** | Claude suggests extra skills and skills you likely know, writes a tip and a project idea per step, sizes each topic's hours for you, and argues when you skip a prerequisite (you still decide). |
 
 ### When the AI fails
@@ -90,6 +90,8 @@ The UI uses these JSON endpoints; FastAPI's interactive docs are at `/docs`.
 | `POST` | `/api/profiles/{id}/path?minutes_per_day=60` | Build and save the learning path |
 | `GET` / `PUT` | `/api/profiles/{id}/progress` | Progress; tick or untick a topic |
 | `POST` | `/api/profiles/{id}/progress/sessions` | Log (or undo) one study session |
+| `POST` | `/api/profiles/{id}/progress/complete` | Mark every topic done (demo) |
+| `POST` | `/api/profiles/{id}/demo/skip-days?days=3` | Act as if days passed (demo) |
 | `POST` | `/api/profiles/{id}/progress/check-order` | Should this topic wait? (AI argument) |
 | `POST` | `/api/gap-analysis` | Gap analysis without saving anything |
 | `GET` | `/api/skills/search?q=postg` | Search the skill graph |

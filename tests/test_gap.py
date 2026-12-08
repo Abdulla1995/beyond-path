@@ -502,3 +502,32 @@ def test_senior_devops_tops_out_at_advanced(graph, catalog) -> None:
     assert levels["Bash"] is Level.ADVANCED  # intermediate + 1
     assert levels["AWS"] is Level.INTERMEDIATE  # beginner + 1
     assert Level.EXPERT not in levels.values()
+
+
+def test_ai_maps_a_goal_in_another_language_to_a_template(graph, catalog, php_dev) -> None:
+    goal = "Quiero ser desarrollador frontend senior"
+    advisor = StubAdvisor(GoalSuggestion(in_scope=True, reason="ok", template_id="frontend-react"))
+    report = analyze(goal, php_dev, graph=graph, catalog=catalog, advisor=advisor)
+    assert report.matched_template == "Frontend React developer"
+    assert report.template_by_ai
+    assert {"HTML", "CSS", "JavaScript", "React.js"} <= {i.name for i in report.items}
+    assert report.seniority == "senior"  # the English word still shifts levels
+    assert all(i.required_level is not Level.EXPERT for i in report.items)
+
+
+def test_an_invented_template_id_is_ignored(graph, catalog, php_dev) -> None:
+    advisor = StubAdvisor(GoalSuggestion(in_scope=False, reason="no", template_id="astronaut"))
+    report = analyze(
+        "Quiero ser astronauta", php_dev, graph=graph, catalog=catalog, advisor=advisor
+    )
+    assert report.matched_template is None
+    assert not report.in_scope
+
+
+def test_a_rule_match_wins_over_the_ai_template(graph, catalog, php_dev) -> None:
+    advisor = StubAdvisor(GoalSuggestion(in_scope=True, reason="ok", template_id="devops"))
+    report = analyze(
+        "Backend Python developer", php_dev, graph=graph, catalog=catalog, advisor=advisor
+    )
+    assert report.matched_template == "Backend Python developer"
+    assert not report.template_by_ai

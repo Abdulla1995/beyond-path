@@ -1,3 +1,4 @@
+import math
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -333,3 +334,76 @@ def test_ticking_via_api_records_the_steps_level(client_with_path) -> None:
     topic = client.get(url).json()["next"]["topic"]
     marked = client.put(url, json={"skill_id": 52, "topic": topic}).json()
     assert marked["steps"][0]["done_topics"] == [topic]  # Golang advanced tick counts
+
+
+def test_mark_everything_done_completes_the_path() -> None:
+    client = TestClient(create_app(advisor=NoAI()))
+    profile = {
+        "goal": "Backend Python developer",
+        "skills": [{"skill_id": 1, "name": "PHP", "level": "expert", "years": 6}],
+    }
+    profile_id = client.post("/api/profiles", json=profile).json()["id"]
+    assert client.post(f"/api/profiles/{profile_id}/progress/complete").status_code == 409
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    client.post(f"/api/profiles/{profile_id}/path")
+
+    progress = client.post(f"/api/profiles/{profile_id}/progress/complete").json()
+    assert progress["percent"] == 100
+    assert progress["next"] is None
+    assert all(step["done"] for step in progress["steps"])
+
+
+def test_missed_days_suggest_more_minutes_to_keep_the_planned_date() -> None:
+    # 10 h at 20 min a day = 30 sessions; the plan left only 27 days.
+    planned = path(GO).model_copy(update={"finish_date": TODAY + timedelta(days=27)})
+    catch_up = compute_progress(planned, {}, today=TODAY).catch_up
+    assert catch_up.days_behind == 3
+    assert catch_up.minutes_per_day == 25  # 600 min / 27 days → 23, rounded up to 5
+    assert math.ceil(600 / catch_up.minutes_per_day) <= 27  # the date really holds
+
+
+def test_no_catch_up_when_on_plan_or_when_the_date_cannot_be_kept() -> None:
+    on_plan = path(GO).model_copy(update={"finish_date": TODAY + timedelta(days=30)})
+    assert compute_progress(on_plan, {}, today=TODAY).catch_up is None
+
+    past = path(GO).model_copy(update={"finish_date": TODAY})
+    catch_up = compute_progress(past, {}, today=TODAY).catch_up
+    assert catch_up.days_behind == 30
+    assert catch_up.minutes_per_day is None  # no days left before the planned date
+
+
+def test_rebuilt_path_plans_only_the_work_left() -> None:
+    client = TestClient(create_app(advisor=NoAI()))
+    profile = {
+        "goal": "Backend Python developer",
+        "skills": [{"skill_id": 1, "name": "PHP", "level": "expert", "years": 6}],
+    }
+    profile_id = client.post("/api/profiles", json=profile).json()["id"]
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    first = client.post(f"/api/profiles/{profile_id}/path", params={"minutes_per_day": 60}).json()
+    step = first["steps"][0]
+    client.put(
+        f"/api/profiles/{profile_id}/progress",
+        json={"skill_id": step["skill_id"], "topic": step["topics"][0]["title"], "done": True},
+    )
+    rebuilt = client.post(f"/api/profiles/{profile_id}/path", params={"minutes_per_day": 60}).json()
+    progress = client.get(f"/api/profiles/{profile_id}/progress").json()
+    assert rebuilt["finish_date"] == progress["finish_date"] < first["finish_date"]
+    assert progress["catch_up"] is None
+
+
+def test_skip_days_for_demo_puts_the_path_behind_plan() -> None:
+    client = TestClient(create_app(advisor=NoAI()))
+    profile = {
+        "goal": "Backend Python developer",
+        "skills": [{"skill_id": 1, "name": "PHP", "level": "expert", "years": 6}],
+    }
+    profile_id = client.post("/api/profiles", json=profile).json()["id"]
+    client.post(f"/api/profiles/{profile_id}/analysis")
+    client.post(f"/api/profiles/{profile_id}/path", params={"minutes_per_day": 60})
+    client.post(f"/api/profiles/{profile_id}/progress/sessions", json={})
+
+    progress = client.post(f"/api/profiles/{profile_id}/demo/skip-days", params={"days": 3}).json()
+    assert progress["catch_up"]["days_behind"] == 2  # one of the three days was studied
+    assert progress["catch_up"]["minutes_per_day"] > 60
+    assert progress["message"].startswith("Welcome back!")

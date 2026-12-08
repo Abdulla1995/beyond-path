@@ -40,9 +40,6 @@ def analyze(
     template = catalog.match(seniority.core) or stack_goal(seniority.core, graph)
     if template:
         template = shift_levels(template, seniority.shift)
-    required: dict[int, tuple[RequiredSkill, Source]] = {}
-    if template:
-        required |= {r.skill_id: (r, Source.TEMPLATE) for r in template.skills}
 
     inferred = infer_known(profile, graph, list(rules))
     in_profile = {p.skill_id for p in profile}
@@ -50,11 +47,23 @@ def analyze(
     ai_reasons: dict[int, str] = {}
     advisor_status = AdvisorStatus.USED
     reason = "Pick a goal from the list or add skills manually."
+    template_by_ai = False
+    suggestion = None
     try:
         suggestion = advisor.suggest(goal, template, profile, background)
     except AdvisorError:
         advisor_status = AdvisorStatus.UNAVAILABLE
     else:
+        # A goal the rules missed (e.g. in another language) may map to a template, but
+        # only to one that exists: an invented id is ignored.
+        picked = catalog.get(suggestion.template_id) if suggestion.template_id else None
+        if template is None and picked:
+            template, template_by_ai = shift_levels(picked, seniority.shift), True
+
+    required: dict[int, tuple[RequiredSkill, Source]] = {}
+    if template:
+        required |= {r.skill_id: (r, Source.TEMPLATE) for r in template.skills}
+    if suggestion is not None:
         if template or suggestion.in_scope:
             # The LLM may only add skills that exist in the graph; anything else is dropped.
             for s in suggestion.skills:
@@ -107,6 +116,7 @@ def analyze(
     return GapReport(
         goal=goal,
         matched_template=template.title if template else None,
+        template_by_ai=template_by_ai,
         area=template.area if template else None,
         seniority=seniority.label,
         in_scope=in_scope,

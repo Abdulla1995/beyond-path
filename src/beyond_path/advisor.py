@@ -7,6 +7,7 @@ Every failure surfaces as AdvisorError so callers can fall back to rules.
 
 import json
 import logging
+from collections.abc import Sequence
 from typing import Protocol
 
 import anthropic
@@ -30,7 +31,10 @@ Also list up to 8 catalog skills the person very likely already knows from their
 profile but did not enter (for example REST API for an experienced PHP developer),
 each with a likely level and a short reason. Never list skills already in the profile.
 Never suggest broad areas (Mobile, DevOps, QA, AI, Design, NoSQL, Project Management,
-MS 365): suggest the concrete skills inside them instead."""
+MS 365): suggest the concrete skills inside them instead.
+The goal may be written in any language. If goal_templates are given and the goal means one
+of those roles, set template_id to that template's id and suggest extras beyond its skills;
+otherwise set template_id to null."""
 
 PATH_PROMPT = """\
 You coach a developer through a learning path toward their goal. For each step you get
@@ -87,6 +91,7 @@ class LikelyKnown(BaseModel):
 class GoalSuggestion(BaseModel):
     in_scope: bool
     reason: str
+    template_id: str | None = None
     skills: list[SuggestedSkill] = Field(default_factory=list)
     likely_known: list[LikelyKnown] = Field(default_factory=list)
 
@@ -212,8 +217,13 @@ class ClaudeAdvisor:
         client: anthropic.Anthropic | None = None,
         model: str = DEFAULT_MODEL,
         timeout: float = 20.0,
+        goals: Sequence[GoalTemplate] = (),
     ) -> None:
         self._graph = graph
+        self._goals = "\n".join(
+            f"{g.id}: {g.title} (skills {', '.join(str(r.skill_id) for r in g.skills)})"
+            for g in goals
+        )
         self._client = client or anthropic.Anthropic(timeout=timeout, max_retries=1)
         self._model = model
         self._catalog = "\n".join(
@@ -232,8 +242,11 @@ class ClaudeAdvisor:
         skills = "\n".join(
             f"{p.skill_id or 'custom'}: {p.name}, {p.level}, {p.years:g} years" for p in profile
         )
+        # Only when no template matched: the LLM may map a goal in any language to one.
+        goals = f"<goal_templates>\n{self._goals}\n</goal_templates>\n" if not template else ""
         prompt = (
             f"<catalog>\n{self._catalog}\n</catalog>\n"
+            f"{goals}"
             f"<template_skills>{known}</template_skills>\n"
             f"<profile>\n{skills or 'empty'}\n</profile>\n"
             f"<total_years>{background.total_years:g}</total_years>\n"

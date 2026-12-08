@@ -271,7 +271,8 @@ function renderGap(report) {
   else if (report.matched_template) {
     const level = report.seniority ? ` · level: ${report.seniority}` : "";
     const area = report.area ? ` · area: ${report.area}` : "";
-    banner("info", `Matched goal: ${report.matched_template}${level}${area}`);
+    const by = report.template_by_ai ? " (matched by AI)" : "";
+    banner("info", `Matched goal: ${report.matched_template}${level}${area}${by}`);
   } else banner("info", "Goal analysed by AI.");
 
   $("gap-add").hidden = false;
@@ -489,14 +490,19 @@ function pathBanner(kind, text) {
 function showPathCard(report, path) {
   const hasSteps = report.items.some((i) => i.in_path);
   $("path-card").hidden = !report.in_scope || report.items.length === 0;
+  // Nothing to learn → nothing to build: hide the controls instead of offering an empty path.
+  $("path-controls").hidden = !hasSteps && !path;
   if (path) {
     $("minutes").value = path.minutes_per_day;
     return loadProgress(path);
   }
   $("path-result").replaceChildren();
+  const extras = report.items.some((i) => i.source === "ai" && !i.in_path);
   pathBanner("info", hasSteps
     ? "Your gap analysis is ready. Build your path to see the steps and how long they'll take."
-    : "Nothing left to learn for this goal. Nice!");
+    : `You already have every skill this goal needs. Nice! ${extras
+      ? "Want to go further? Add an AI recommendation above, or try a new goal."
+      : "Try a new goal to keep growing."}`);
 }
 
 // ---------- Progress check (D8) ----------
@@ -637,6 +643,7 @@ function renderProgress(progress) {
                 "aria-valuemin": "0", "aria-valuemax": "100" },
       el("span", { style: `width: ${progress.percent}%` })),
     progress.message && next ? el("p", { class: "progress-message" }, progress.message) : null,
+    renderCatchUp(progress.catch_up),
     next
       ? el("div", { class: "next-up" },
           el("p", {},
@@ -651,7 +658,57 @@ function renderProgress(progress) {
             : el("span", { class: "session-actions" }, undo,
                 el("button", { type: "button", class: "primary", onclick: () => logSession() },
                   `✓ I did today's ${minutes} min`)))
-      : renderComplete());
+      : renderComplete(),
+    next
+      ? el("p", { class: "complete-all" },
+          el("button", { type: "button", onclick: skipDays }, "Skip 3 days for DEMO"), " ",
+          el("button", { type: "button", onclick: completeAll }, "Mark as done for DEMO"))
+      : null);
+}
+
+async function skipDays() {
+  view.lastSession = null;
+  try {
+    view.progress = await api(`/api/profiles/${profile.id}/demo/skip-days?days=3`, { method: "POST" });
+    const path = await api(`/api/profiles/${profile.id}`);
+    view.path = path.last_path;
+    renderPath();
+  } catch (err) {
+    pathBanner("warn", err.message);
+  }
+}
+
+async function completeAll() {
+  view.lastSession = null;
+  try {
+    view.progress = await api(`/api/profiles/${profile.id}/progress/complete`, { method: "POST" });
+    renderPath();
+  } catch (err) {
+    pathBanner("warn", err.message);
+  }
+}
+
+// Missed days: say how far behind the plan, then let the user keep the date or move it.
+function renderCatchUp(catchUp) {
+  if (!catchUp) return null;
+  const days = `${catchUp.days_behind} day${catchUp.days_behind === 1 ? "" : "s"}`;
+  const planned = dateText(catchUp.planned_finish);
+  const rebuild = (minutes) => { $("minutes").value = minutes; buildPath(); };
+  return el("div", { class: "catch-up" },
+    el("p", {}, el("strong", {}, `You're ${days} behind your plan`),
+      ` (planned to finish around ${planned}).`),
+    catchUp.minutes_per_day
+      ? el("p", { class: "hint" },
+          `Study ${catchUp.minutes_per_day} min a day instead of ${view.path.minutes_per_day} to still finish by ${planned}, or move your date.`)
+      : el("p", { class: "hint" }, `${planned} can't be reached anymore, even at 8 hours a day. Move your date instead.`),
+    el("div", { class: "order-actions" },
+      catchUp.minutes_per_day
+        ? el("button", { type: "button", class: "primary",
+                         onclick: () => rebuild(catchUp.minutes_per_day) },
+            `Keep my date: ${catchUp.minutes_per_day} min a day`)
+        : null,
+      el("button", { type: "button", onclick: () => rebuild(view.path.minutes_per_day) },
+        `Move my date, keep ${view.path.minutes_per_day} min a day`)));
 }
 
 // Finishing the path: celebrate, then offer the natural next moves.
@@ -736,6 +793,7 @@ function renderCalculation(step) {
 function renderPathSummary(path) {
   const hours = path.required_hours;
   const days = path.required_sessions;
+  const planLeft = Math.round((new Date(path.finish_date) - new Date(path.created_at.slice(0, 10))) / 86400000);
   const faster = [30, 60, 90].find((m) => m > path.minutes_per_day);
   const fromScratch = path.steps.reduce((sum, st) => sum + (st.base_hours ?? st.hours), 0);
   const saved = Math.round((fromScratch - hours) * 10) / 10;
@@ -748,8 +806,10 @@ function renderPathSummary(path) {
           el("span", { class: "saving" }, `− ${hoursText(saved)} for what you already know`),
           " (see each step).")
       : null,
-    el("p", {}, `At ${path.minutes_per_day} min a day: ${days} sessions, ${durationText(days)}, `,
-      el("strong", {}, `done around ${dateText(path.finish_date)}`), "."),
+    // The planned date counts only the work left when the path was built (D8).
+    el("p", {}, `At ${path.minutes_per_day} min a day: ${days} sessions, ${durationText(days)}`,
+      planLeft > 0 && planLeft < days ? ` (${planLeft} left when this plan was made)` : "",
+      ", ", el("strong", {}, `planned to finish around ${dateText(path.finish_date)}`), "."),
     faster && days > 0
       ? el("p", { class: "hint info" },
           `With ${faster} min a day it would take ${durationText(Math.ceil((hours * 60) / faster))}.`)
@@ -968,7 +1028,6 @@ const goalPicker = createPicker($("goal-picker"), {
 const EXAMPLES = [
   {
     label: "PHP → Python backend",
-    name: "Example: PHP developer",
     total_years: 9,
     experience: "Backend developer at a fintech: REST APIs and payment integrations in Laravel.",
     goal: "Backend Python developer",
@@ -980,7 +1039,6 @@ const EXAMPLES = [
   },
   {
     label: "Java backend → React frontend",
-    name: "Example: Java developer",
     total_years: 8,
     experience: "Built internal banking services with Spring Boot, plus a few Thymeleaf admin pages.",
     goal: "Junior React developer",
@@ -992,7 +1050,6 @@ const EXAMPLES = [
   },
   {
     label: "Data analyst → AI engineer",
-    name: "Example: data analyst",
     total_years: 3,
     experience: "Data analyst: weekly reports and dashboards from SQL and Pandas.",
     goal: "AI engineer",
@@ -1004,13 +1061,17 @@ const EXAMPLES = [
   },
 ];
 
+// Example profiles get a random first name, so several of them are easy to tell apart.
+const EXAMPLE_NAMES = ["Aysel", "Maria", "Liam", "Kenji", "Amara", "Lucas", "Nadia", "Omar", "Elif", "Mateo"];
+const randomName = () => EXAMPLE_NAMES[Math.floor(Math.random() * EXAMPLE_NAMES.length)];
+
 async function tryExample(example, button) {
   const buttons = [...$("examples").querySelectorAll("button")];
   buttons.forEach((b) => { b.disabled = true; });
   button.textContent = "Loading…";
   try {
     const { label, ...data } = example;
-    const body = JSON.stringify({ ...data, added: [], removed: [] });
+    const body = JSON.stringify({ ...data, name: randomName(), added: [], removed: [] });
     const saved = await api("/api/profiles", { method: "POST", body });
     await api(`/api/profiles/${saved.id}/analysis`, { method: "POST" });
     remembered.set(saved.id);
