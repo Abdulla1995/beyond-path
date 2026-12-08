@@ -12,6 +12,11 @@ Built for the "Go beyond your stack" hackathon ([brief](docs/CHALLENGE.md)). Eve
 why it was made is in the [decision log](.worklog/README.md); how each feature decides what it
 shows is in [docs/LOGIC.md](docs/LOGIC.md).
 
+## Demo
+
+▶️ **[Watch the demo video on YouTube](https://youtu.be/Xq8_oC4dvak)**: a walkthrough of the five
+core capabilities.
+
 ## Run it locally
 
 ```bash
