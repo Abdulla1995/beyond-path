@@ -39,7 +39,7 @@ The first command should list the commits for that decision. The second should s
 | Interface (API, CLI, UI, other) | JSON API + server-rendered web UI |
 | Coding agent(s) and model(s) | Claude Code, Claude Opus 5.5 |
 | LLM used in the agent feature | Claude (Anthropic API) |
-| Extensions built, if any | |
+| Extensions built, if any | Agent that argues about step order (D9); catch-up after missed days; goals in any language; AI on/off switch; one-click example profiles; level-aware progress |
 
 ## Decisions
 
@@ -55,7 +55,7 @@ Copy the block below once per decision.
 - **Why:** FastAPI + Pydantic gives typed, idiomatic Python with little boilerplate; server-rendered pages avoid a separate frontend build. SQLite needs no setup for judges. Trade-off: less interactive UI than a SPA.
 - **Agent's role:** I picked the stack; the agent proposed the layout and wrote the skeleton and graph loader. It caught that a parent (MS 365) appears after its child in `skills.json`, so the loader indexes before linking.
 - **Commits:** `50ea528`
-- **Looking back:** 
+- **Looking back:** Held up. A single FastAPI app with Jinja2 and vanilla JS was enough for every screen; the UI grew bigger than planned, and a small component library would have made `app.js` easier to keep tidy.
 
 ---
 
@@ -69,7 +69,7 @@ Copy the block below once per decision.
 - **Why:** gap analysis keeps working when the LLM fails (a scoring criterion); templates make results predictable and testable; the LLM adds value for goals no template covers. LLM output is validated with Pydantic and unknown skill ids are dropped, so it can't invent skills. Off-graph goals (e.g. "Chief Accountant") get a clear "outside our skill graph" message, never an invented path; skills the user added manually are kept and the response says the goal wasn't recognised. "New stack" goals ("learn Go") need no template: the named skill and its parents from the graph become the requirement, so they also work without the LLM. Seniority words ("junior", "senior", "lead") are read from the goal and shift every needed level one step, but senior never past advanced (a first version made "Senior DevOps" need Linux and Docker at expert: 924 h), so "Senior Go developer" needs Go at advanced. Templates list only what someone needs to start in the role, each skill with a one-line reason shown to the user; popular extras (Redis, Tailwind, Next.js, RabbitMQ, Firebase, …) were removed after a review and are left to the AI's optional recommendations. Trade-off: templates are hand-written and only cover goals we prepare. Later, an AI switch on the page (sent per request, so it affects only that browser) makes every LLM call fail on purpose and skips saved AI answers, so anyone can see the rule-based fallback without stopping the server.
 - **Agent's role:** the agent proposed the three options; I chose the hybrid because the app must work without the LLM. Testing in the browser, I found that a stack goal ("Lern Go lang") failed without the LLM, an unrecognised goal looked "in scope", and a missing API key crashed the app instead of falling back; I had the agent fix all three and add tests for each.
 - **Commits:** `e110ccf`
-- **Looking back:** 
+- **Looking back:** The most important call. With the LLM down or switched off, every goal with a template still gets a full analysis; the LLM's best work turned out to be goals the rules can't read, such as ones in other languages.
 
 ---
 
@@ -83,7 +83,7 @@ Copy the block below once per decision.
 - **Why:** picking from suggestions keeps data clean for gap analysis; typos and common aliases work without the LLM; the LLM is called only when the user asks, so typing stays fast and free, and its answer must be a graph id or it's ignored. Trade-off: custom skills don't take part in the gap analysis.
 - **Agent's role:** I chose the hybrid input and asked for a UI to drive all operations; the agent built the search, the "Ask AI" path and the page.
 - **Commits:** `dbda3d9`
-- **Looking back:** 
+- **Looking back:** Fine for the demo. Most users pick from suggestions; the LLM match is rarely needed once aliases (k8s, postgres) are in place.
 
 ---
 
@@ -97,7 +97,7 @@ Copy the block below once per decision.
 - **Why:** the path stops looking naive for experienced developers, which is the whole audience of "go beyond your stack". Inferences are shown, never silently assumed, so a wrong guess costs one click. Rules keep it working when the LLM fails. Umbrella nodes in the graph (Mobile, DevOps, QA, AI, …) are areas, not steps: they are filtered from templates, rules and LLM output and shown as context instead, so nobody is told to "learn Mobile". Trade-off: the rules are coarse and hand-written.
 - **Agent's role:** I spotted the problem in the UI (REST API "to learn" for a PHP developer) and asked whether it was the missing LLM key; the agent explained it wasn't, proposed the three sources and built them.
 - **Commits:** `dbda3d9`
-- **Looking back:** 
+- **Looking back:** Biggest effect on usefulness: a PHP developer no longer gets told to learn REST API and Git. The first version guessed one level too low; same level was the right rule.
 
 ---
 
@@ -111,7 +111,7 @@ Copy the block below once per decision.
 - **Why:** same input gives the same path, repeat clicks are instant and cost nothing, and a real change (new skill, new goal) still gets a new answer. Trade-off: after a minute a repeat run may differ, and the cache is per process; storing the answer with the saved profile comes with profile storage (D6).
 - **Agent's role:** I noticed the different third suggestion on a repeat run and asked whether responses were the same; the agent explained the non-determinism and proposed the cache with refresh.
 - **Commits:** `735cd26`, `925c905`
-- **Looking back:** 
+- **Looking back:** A one-minute cache alone wasn't enough: saving the AI answer per profile, and reusing path tips on rebuild, is what made results stable.
 
 ---
 
@@ -125,7 +125,7 @@ Copy the block below once per decision.
 - **Why:** skills as rows keep levels and years queryable and match the brief's "store skills, levels, experience". The last report is stored so the learning path (D7) builds on the exact analysis the user saw, not on a fresh AI answer. Total years and the summary go to the LLM as extra context (treated as data, never instructions); rules work without them. Trade-off: no accounts or auth, anyone with the link can edit that profile. Left empty, total years falls back to the longest single skill's years (added after a 7-year Java developer got no experience discount).
 - **Agent's role:** I asked whether "experience" in the brief matched what we collect; the agent found that total years was never sent and proposed the summary field. I asked to fold both into this decision.
 - **Commits:** `7940601`
-- **Looking back:** 
+- **Looking back:** Right for a hackathon. No login keeps the demo fast; a real product would need accounts before storing anyone's profile.
 
 ---
 
@@ -139,7 +139,7 @@ Copy the block below once per decision.
 - **Why:** estimates stay explainable and stable, and the path is complete without the LLM; the LLM adds what rules can't (e.g. "Go interfaces are implicit, unlike PHP's `implements`"), and it can only pick topics from our list, never invent steps or hours. Trade-off: hours are rough averages, not measured.
 - **Agent's role:** the agent proposed the split between rules and LLM and the hour table; I asked for Go-specific detail to appear here rather than in the gap analysis.
 - **Commits:** `ad33f07`
-- **Looking back:** 
+- **Looking back:** Fixed hours per level were too blunt for experienced people (a Java expert got 222 h for junior React); D10 fixed that. Reusing AI output on rebuild came from a user who saw hours change when only minutes changed.
 
 ---
 
@@ -153,7 +153,7 @@ Copy the block below once per decision.
 - **Why:** keying by skill and topic (not by step position) is what makes progress survive re-analysis, skipped skills and new AI tips. Finish dates from today make missed days harmless by design. Trade-off: renaming a topic in `topics.json` drops its done mark.
 - **Agent's role:** the agent proposed keying progress by topic; I asked for the missed-day behaviour from the brief's ideas to be part of it. I removed a one-click "Mark done" button as redundant, then asked for session tracking after seeing 21-hour topics at 40 minutes a day, which gave no visible progress for weeks. The "+1 session" button read as jargon, so it became "I did today's 40 min", which turns into "You studied today" (by the learner's local date).
 - **Commits:** `08b9629`
-- **Looking back:** 
+- **Looking back:** Most of the fixes came from clicking through it: unticking lost sessions, "studied today" counted the wrong things, low-level ticks counted for higher levels. Tests now cover each case.
 
 ---
 
@@ -167,7 +167,7 @@ Copy the block below once per decision.
 - **Why:** it guides without blocking, matches the brief's idea, and shows the agent doing visible work with a clean fallback. Trade-off: one extra click when someone skips ahead on purpose.
 - **Agent's role:** I asked whether the order should be forced; the agent argued against locking and proposed the soft warning. I asked for the AI argument with the final decision left to the user.
 - **Commits:** `08b9629`
-- **Looking back:** 
+- **Looking back:** Works well and shows the agent clearly. The in-step rule (project before basics) mattered more in practice than the graph rule.
 
 ---
 
@@ -181,10 +181,12 @@ Copy the block below once per decision.
 - **Why:** hours fit the person, every change is shown in the step's calculation ("− 19 h AI: …"), and a wrong number is bounded. Trade-off: the same profile may get slightly different hours on a fresh path.
 - **Agent's role:** I said 222 h looked unrealistic for a senior and that rule-based assumptions should be the fallback, not the only source. The agent proposed the limits; I asked that seniors never get more hours than the rules, and that fixed sizes stay the offline fallback while the AI decides each topic.
 - **Commits:** `6e90618`
-- **Looking back:** 
+- **Looking back:** Hours now feel realistic (222 h → 98 h for the Java expert), and the limits keep the AI honest. Showing the full calculation only behind a "?" kept the page readable.
 
 ---
 
 ## Anything else
 
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+- **Limits:** no login (anyone with a profile link can edit it); the rules read goals in English or by skill name, so other languages need the LLM; hours are estimates, not measured learning time.
+- **Shortcuts:** goal templates (10 roles) and topic lists (10 skills) are hand-written; the UI is one vanilla JS file.
+- **Next:** accounts, a calendar export of sessions, a weekly review, and letting users correct hours so estimates learn from real progress.
