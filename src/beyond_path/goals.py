@@ -1,6 +1,8 @@
 """Goal templates: hand-written goal → required skills (see D2)."""
 
 import difflib
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -9,6 +11,53 @@ from beyond_path.models import GoalTemplate, Level, RequiredSkill
 from beyond_path.skill_graph import SkillGraph
 
 _templates = TypeAdapter(list[GoalTemplate])
+
+# Seniority words shift every needed level: "Senior Go developer" needs Go at advanced.
+SENIORITY_SHIFT = {
+    "intern": -1,
+    "trainee": -1,
+    "junior": -1,
+    "mid": 0,
+    "middle": 0,
+    "senior": 1,
+    "lead": 1,
+    "staff": 1,
+    "principal": 1,
+}
+_SENIORITY_RE = re.compile(r"\b(" + "|".join(SENIORITY_SHIFT) + r")\b(-level)?", re.IGNORECASE)
+
+
+@dataclass(frozen=True, slots=True)
+class Seniority:
+    label: str | None
+    shift: int
+    core: str  # the goal text without the seniority word
+
+
+_ROLE_WORDS = {"developer", "engineer", "dev", "programmer"}
+
+
+def _without_role_words(text: str) -> str:
+    return " ".join(w for w in text.split() if w not in _ROLE_WORDS)
+
+
+def read_seniority(goal: str) -> Seniority:
+    match = _SENIORITY_RE.search(goal)
+    if match is None:
+        return Seniority(None, 0, goal)
+    label = match.group(1).lower()
+    core = " ".join(_SENIORITY_RE.sub(" ", goal).split())
+    return Seniority(label, SENIORITY_SHIFT[label], core)
+
+
+def shift_levels(template: GoalTemplate, shift: int) -> GoalTemplate:
+    if shift == 0:
+        return template
+    skills = [
+        r.model_copy(update={"min_level": Level.from_rank(r.min_level.rank + shift)})
+        for r in template.skills
+    ]
+    return template.model_copy(update={"skills": skills})
 
 
 def stack_goal(goal: str, graph: SkillGraph) -> GoalTemplate | None:
@@ -47,9 +96,16 @@ class GoalCatalog:
         return cls(_templates.validate_json(path.read_bytes()))
 
     def match(self, goal: str) -> GoalTemplate | None:
-        """Exact title/alias match first, then a close fuzzy match for typos."""
-        key = goal.strip().casefold()
+        """Exact title/alias match, then one contained in a longer sentence
+        ("To be a backend python developer"), then a close fuzzy match for typos."""
+        key = " ".join(goal.casefold().split())
         if template := self._by_key.get(key):
             return template
-        close = difflib.get_close_matches(key, self._by_key, n=1, cutoff=0.8)
-        return self._by_key[close[0]] if close else None
+        for alias in sorted(self._by_key, key=len, reverse=True):
+            if re.search(rf"\b{re.escape(alias)}\b", key):
+                return self._by_key[alias]
+        # Fuzzy-match only the distinctive words: "golang developer" must not match
+        # "django developer" just because both end in "developer".
+        distinctive = {_without_role_words(k): k for k in self._by_key}
+        close = difflib.get_close_matches(_without_role_words(key), distinctive, n=1, cutoff=0.8)
+        return self._by_key[distinctive[close[0]]] if close else None

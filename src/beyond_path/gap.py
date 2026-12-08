@@ -3,10 +3,11 @@
 from collections.abc import Sequence
 
 from beyond_path.advisor import AdvisorError, SkillAdvisor
-from beyond_path.goals import GoalCatalog, stack_goal
+from beyond_path.goals import GoalCatalog, read_seniority, shift_levels, stack_goal
 from beyond_path.inference import Inferred, TransferRule, infer_known
 from beyond_path.models import (
     AdvisorStatus,
+    Background,
     GapItem,
     GapReport,
     GapStatus,
@@ -18,7 +19,7 @@ from beyond_path.models import (
 )
 from beyond_path.skill_graph import SkillGraph
 
-OUT_OF_SCOPE = "We couldn't match this goal to our skill graph."
+OUT_OF_SCOPE = "We couldn't match “{goal}” to our skill graph."
 
 
 def analyze(
@@ -29,11 +30,16 @@ def analyze(
     catalog: GoalCatalog,
     advisor: SkillAdvisor,
     rules: Sequence[TransferRule] = (),
+    background: Background | None = None,
     added: Sequence[int] = (),
     removed: Sequence[int] = (),
 ) -> GapReport:
     # Role templates first, then a "new stack" goal named in the text (see D2).
-    template = catalog.match(goal) or stack_goal(goal, graph)
+    # Seniority ("Senior", "Junior") is read first and shifts every needed level.
+    seniority = read_seniority(goal)
+    template = catalog.match(seniority.core) or stack_goal(seniority.core, graph)
+    if template:
+        template = shift_levels(template, seniority.shift)
     required: dict[int, tuple[RequiredSkill, Source]] = {}
     if template:
         required |= {r.skill_id: (r, Source.TEMPLATE) for r in template.skills}
@@ -41,10 +47,11 @@ def analyze(
     inferred = infer_known(profile, graph, list(rules))
     in_profile = {p.skill_id for p in profile}
 
+    ai_reasons: dict[int, str] = {}
     advisor_status = AdvisorStatus.USED
     reason = "Pick a goal from the list or add skills manually."
     try:
-        suggestion = advisor.suggest(goal, template, profile)
+        suggestion = advisor.suggest(goal, template, profile, background)
     except AdvisorError:
         advisor_status = AdvisorStatus.UNAVAILABLE
     else:
@@ -53,6 +60,7 @@ def analyze(
             for s in suggestion.skills:
                 if _learnable(s.skill_id, graph) and s.skill_id not in required:
                     required[s.skill_id] = (RequiredSkill(**s.model_dump()), Source.AI)
+                    ai_reasons[s.skill_id] = f"AI: {s.reason}"
         else:
             reason = suggestion.reason
         # LLM guesses only fill gaps the rules left; rules stay the predictable baseline.
@@ -78,17 +86,25 @@ def analyze(
     message = None
     if not in_scope:
         manual = "Showing only the skills you added." if required else reason
-        message = f"{OUT_OF_SCOPE} {manual}"
+        message = f"{OUT_OF_SCOPE.format(goal=goal.strip())} {manual}"
 
     levels = {p.skill_id: p.level for p in profile if p.skill_id is not None}
     items = [
-        _gap_item(req, source, levels.get(skill_id), inferred.get(skill_id), graph)
+        _gap_item(
+            req,
+            source,
+            levels.get(skill_id),
+            inferred.get(skill_id),
+            ai_reasons.get(skill_id),
+            graph,
+        )
         for skill_id, (req, source) in required.items()
     ]
     return GapReport(
         goal=goal,
         matched_template=template.title if template else None,
         area=template.area if template else None,
+        seniority=seniority.label,
         in_scope=in_scope,
         message=message,
         advisor=advisor_status,
@@ -107,9 +123,10 @@ def _gap_item(
     source: Source,
     current: Level | None,
     guess: Inferred | None,
+    ai_reason: str | None,
     graph: SkillGraph,
 ) -> GapItem:
-    note = None
+    note = ai_reason
     if current is None and guess is not None:
         # An inferred level is shown for the user to confirm, never counted as "has".
         current, note = guess.level, guess.reason

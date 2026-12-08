@@ -66,7 +66,7 @@ Copy the block below once per decision.
 - **Context:** `skills.json` only has parent links; it doesn't say which skills a goal ("Backend Python developer", "move to Kotlin") needs, but gap analysis requires that list.
 - **Options considered:** (1) hand-written goal templates in a JSON file; (2) ask the LLM for required skills every time; (3) templates as the base, LLM suggests extra skills on top.
 - **Choice:** option 3. `goals.json` maps each goal to skill ids from the graph; the LLM proposes extra skills the user can accept or remove.
-- **Why:** gap analysis keeps working when the LLM fails (a scoring criterion); templates make results predictable and testable; the LLM adds value for goals no template covers. LLM output is validated with Pydantic and unknown skill ids are dropped, so it can't invent skills. Off-graph goals (e.g. "Chief Accountant") get a clear "outside our skill graph" message, never an invented path; skills the user added manually are kept and the response says the goal wasn't recognised. "New stack" goals ("learn Go") need no template: the named skill and its parents from the graph become the requirement, so they also work without the LLM. Trade-off: templates are hand-written and only cover goals we prepare.
+- **Why:** gap analysis keeps working when the LLM fails (a scoring criterion); templates make results predictable and testable; the LLM adds value for goals no template covers. LLM output is validated with Pydantic and unknown skill ids are dropped, so it can't invent skills. Off-graph goals (e.g. "Chief Accountant") get a clear "outside our skill graph" message, never an invented path; skills the user added manually are kept and the response says the goal wasn't recognised. "New stack" goals ("learn Go") need no template: the named skill and its parents from the graph become the requirement, so they also work without the LLM. Seniority words ("junior", "senior", "lead") are read from the goal and shift every needed level one step, so "Senior Go developer" needs Go at advanced. Trade-off: templates are hand-written and only cover goals we prepare.
 - **Agent's role:** the agent proposed the three options; I chose the hybrid because the app must work without the LLM. Testing in the browser, I found that a stack goal ("Lern Go lang") failed without the LLM, an unrecognised goal looked "in scope", and a missing API key crashed the app instead of falling back; I had the agent fix all three and add tests for each.
 - **Commits:** `e110ccf`
 - **Looking back:** 
@@ -82,7 +82,7 @@ Copy the block below once per decision.
 - **Choice:** option 3. Rules rank suggestions (exact → alias → prefix → substring → fuzzy). An "Ask AI" action lets the LLM map descriptions ("frontend framework by facebook") to one graph id. Unmatched names are saved as custom skills marked "not in graph".
 - **Why:** picking from suggestions keeps data clean for gap analysis; typos and common aliases work without the LLM; the LLM is called only when the user asks, so typing stays fast and free, and its answer must be a graph id or it's ignored. Trade-off: custom skills don't take part in the gap analysis.
 - **Agent's role:** I chose the hybrid input and asked for a UI to drive all operations; the agent built the search, the "Ask AI" path and the page.
-- **Commits:** 
+- **Commits:** `dbda3d9`
 - **Looking back:** 
 
 ---
@@ -96,7 +96,7 @@ Copy the block below once per decision.
 - **Choice:** option 3. Three sources, in order: the graph (knowing a child implies its parent one level lower, e.g. Laravel → PHP); a hand-written `transfer_rules.json` (e.g. a backend language at intermediate+ for 2+ years implies REST API, Git, SQL); and the LLM, which can add personalised guesses from the whole profile. Every row has an "I know this" button that moves the skill into the profile.
 - **Why:** the path stops looking naive for experienced developers, which is the whole audience of "go beyond your stack". Inferences are shown, never silently assumed, so a wrong guess costs one click. Rules keep it working when the LLM fails. Umbrella nodes in the graph (Mobile, DevOps, QA, AI, …) are areas, not steps: they are filtered from templates, rules and LLM output and shown as context instead, so nobody is told to "learn Mobile". Trade-off: the rules are coarse and hand-written.
 - **Agent's role:** I spotted the problem in the UI (REST API "to learn" for a PHP developer) and asked whether it was the missing LLM key; the agent explained it wasn't, proposed the three sources and built them.
-- **Commits:** 
+- **Commits:** `dbda3d9`
 - **Looking back:** 
 
 ---
@@ -110,6 +110,20 @@ Copy the block below once per decision.
 - **Choice:** option 2. An in-memory LRU cache wraps the advisor, keyed by the goal text and the profile (skill, level, years); entries expire after one minute. Failures are never cached. A "Refresh AI suggestions" link asks for a fresh answer on purpose.
 - **Why:** same input gives the same path, repeat clicks are instant and cost nothing, and a real change (new skill, new goal) still gets a new answer. Trade-off: after a minute a repeat run may differ, and the cache is per process; storing the answer with the saved profile comes with profile storage (D6).
 - **Agent's role:** I noticed the different third suggestion on a repeat run and asked whether responses were the same; the agent explained the non-determinism and proposed the cache with refresh.
+- **Commits:** `735cd26`, `925c905`
+- **Looking back:** 
+
+---
+
+### D6. Save profiles in SQLite, with total experience and an experience summary
+
+- **When:** day 5
+- **Area:** data, architecture
+- **Context:** the profile lived only in the page (a refresh lost it), and "Total experience" was shown but never sent. The brief asks to store skills, levels, experience and goal.
+- **Options considered:** (1) browser storage only; (2) SQLite with the whole profile as one JSON document; (3) SQLite with a `profiles` table and a `profile_skills` table.
+- **Choice:** option 3 with the stdlib `sqlite3` module and a small repository class. A profile has a name, total years, an optional one-paragraph experience summary, a goal, its skills, the user's goal edits (added/skipped skills) and the last gap report. The page keeps the profile id in the URL (`?profile=…`) and remembers the last one in the browser, so a refresh, a shared link or the plain address restores it; "Start a new profile" begins a fresh one.
+- **Why:** skills as rows keep levels and years queryable and match the brief's "store skills, levels, experience". The last report is stored so the learning path (D7) builds on the exact analysis the user saw, not on a fresh AI answer. Total years and the summary go to the LLM as extra context (treated as data, never instructions); rules work without them. Trade-off: no accounts or auth, anyone with the link can edit that profile.
+- **Agent's role:** I asked whether "experience" in the brief matched what we collect; the agent found that total years was never sent and proposed the summary field. I asked to fold both into this decision.
 - **Commits:** 
 - **Looking back:** 
 

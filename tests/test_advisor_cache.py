@@ -15,7 +15,11 @@ class CountingAdvisor:
         self.fail = fail
 
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         self.calls += 1
         if self.fail:

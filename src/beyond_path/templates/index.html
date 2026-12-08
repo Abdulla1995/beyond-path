@@ -43,11 +43,20 @@
 
     <h3>Your skills</h3>
     <ul id="skills" class="skill-list"><li class="empty">No skills yet.</li></ul>
+
+    <h3><label for="experience">Your experience <span class="optional">(optional)</span></label></h3>
+    <p class="hint" id="experience-hint">Helps the AI tailor suggestions: what you built, your domain, your role.</p>
+    <textarea id="experience" rows="2" maxlength="500" aria-describedby="experience-hint"
+              placeholder="e.g. Backend developer at a bank, built REST APIs and payment integrations in Laravel."></textarea>
   </section>
 
   <section class="card" aria-labelledby="gap-h">
     <h2 id="gap-h">2. Gap analysis</h2>
-    <button id="analyze" type="button" class="primary">Analyze gaps</button>
+    <div class="row save-row">
+      <button id="analyze" type="button" class="primary">Analyze gaps</button>
+      <span id="save-status" class="hint" role="status"></span>
+      <button id="new-profile" type="button" class="link">Start a new profile</button>
+    </div>
     <div id="gap-banner" class="banner" hidden></div>
     <div id="gap-result"></div>
     <div id="gap-add" hidden>

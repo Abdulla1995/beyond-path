@@ -14,7 +14,11 @@ PHP, LARAVEL, REST_API, GIT, SQL, POSTGRES, DOCKER = 1, 4, 377, 233, 92, 14, 13
 
 class FailingAdvisor:
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         raise AdvisorError("LLM down")
 
@@ -24,7 +28,11 @@ class LikelyAdvisor:
         self.likely = list(likely)
 
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         return GoalSuggestion(in_scope=True, reason="ok", likely_known=self.likely)
 

@@ -1,5 +1,6 @@
 """Pydantic models shared by the API, services and the LLM advisor."""
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field, computed_field
@@ -61,7 +62,13 @@ class GapItem(BaseModel):
     current_level: Level | None
     status: GapStatus
     source: Source
-    note: str | None = Field(None, description="Why the level was inferred (D4)")
+    note: str | None = Field(None, description="Why the level was inferred, or why AI suggests it")
+
+    @computed_field
+    @property
+    def optional(self) -> bool:
+        """AI suggestions are recommendations; the goal's own skills are required."""
+        return self.source is Source.AI
 
 
 class SkippedSkill(BaseModel):
@@ -87,6 +94,7 @@ class GapReport(BaseModel):
     goal: str
     matched_template: str | None
     area: str | None = None
+    seniority: str | None = None
     in_scope: bool
     message: str | None = None
     advisor: AdvisorStatus
@@ -109,3 +117,24 @@ class SkillSearchResult(BaseModel):
     matches: list[SkillOption]
     advisor: AdvisorStatus
     note: str | None = None
+
+
+class Background(BaseModel):
+    """Experience beyond single skills; extra context for the LLM (D6)."""
+
+    total_years: float = Field(0, ge=0, le=50)
+    experience: str = Field("", max_length=500, description="Short free-text summary")
+
+
+class ProfileIn(Background):
+    name: str = Field("", max_length=60)
+    goal: str = Field("", max_length=200)
+    skills: list[ProfileSkill] = Field(default_factory=list, max_length=100)
+    added: list[int] = Field(default_factory=list, description="Skill ids the user adds")
+    removed: list[int] = Field(default_factory=list, description="Skill ids the user skips")
+
+
+class Profile(ProfileIn):
+    id: str
+    updated_at: datetime
+    last_report: GapReport | None = None

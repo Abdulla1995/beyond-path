@@ -141,3 +141,21 @@ td.actions .link { font-size: 13px; margin-right: 8px; }
 @media (prefers-reduced-motion: reduce) { .loading { animation: none; } }
 
 .ai-line { font-size: 13px; }
+
+textarea {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 7px 10px; width: 100%; resize: vertical;
+}
+textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.optional { color: var(--muted); font-weight: 400; }
+.save-row { align-items: center; }
+.save-row .hint { margin: 0; }
+.save-row #new-profile { margin-left: auto; font-size: 13px; }
+.card h3 label { display: inline; font-size: inherit; color: inherit; margin: 0; }
+.card h3 .optional { text-transform: none; letter-spacing: 0; }
+.status.recommended { color: var(--muted); font-style: italic; }
+
+.known-form td { background: var(--bg); }
+.known-form form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.known-form select { width: auto; }
+.known-form .suffix input { width: 70px; }

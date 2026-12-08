@@ -14,7 +14,11 @@ class FakeAdvisor:
         self.calls = 0
 
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         raise AdvisorError("not used here")
 

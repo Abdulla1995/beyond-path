@@ -6,7 +6,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Hashable
 
 from beyond_path.advisor import GoalSuggestion, SkillAdvisor, SkillMatch
-from beyond_path.models import GoalTemplate, ProfileSkill
+from beyond_path.models import Background, GoalTemplate, ProfileSkill
 
 type ProfileKey = tuple[tuple[int | None, str, str, float], ...]
 
@@ -17,8 +17,11 @@ def profile_key(profile: list[ProfileSkill]) -> ProfileKey:
     return tuple(sorted(rows, key=repr))
 
 
-def goal_key(goal: str, profile: list[ProfileSkill]) -> tuple[str, ProfileKey]:
-    return " ".join(goal.casefold().split()), profile_key(profile)
+def goal_key(
+    goal: str, profile: list[ProfileSkill], background: Background | None = None
+) -> tuple[str, ProfileKey, str]:
+    extra = background.model_dump_json() if background else ""
+    return " ".join(goal.casefold().split()), profile_key(profile), extra
 
 
 class CachedAdvisor:
@@ -44,12 +47,16 @@ class CachedAdvisor:
         self._lock = threading.Lock()
 
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: Background | None = None,
     ) -> GoalSuggestion:
-        key = ("suggest", *goal_key(goal, profile))
+        key = ("suggest", *goal_key(goal, profile, background))
         if (hit := self._get(key)) is not None:
             return hit
-        return self._put(key, self._inner.suggest(goal, template, profile))
+        return self._put(key, self._inner.suggest(goal, template, profile, background))
 
     def match_skill(self, text: str) -> SkillMatch:
         key = ("match", " ".join(text.casefold().split()))
@@ -57,10 +64,12 @@ class CachedAdvisor:
             return hit
         return self._put(key, self._inner.match_skill(text))
 
-    def forget(self, goal: str, profile: list[ProfileSkill]) -> None:
+    def forget(
+        self, goal: str, profile: list[ProfileSkill], background: Background | None = None
+    ) -> None:
         """Drop the cached suggestion so the next analysis asks the LLM again."""
         with self._lock:
-            self._cache.pop(("suggest", *goal_key(goal, profile)), None)
+            self._cache.pop(("suggest", *goal_key(goal, profile, background)), None)
 
     def _get[T](self, key: Hashable) -> T | None:
         with self._lock:

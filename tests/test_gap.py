@@ -28,7 +28,11 @@ PYTHON, FASTAPI, POSTGRES, REDIS, LINUX = 75, 430, 14, 19, 204
 
 class FailingAdvisor:
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         raise AdvisorError("LLM down")
 
@@ -38,7 +42,11 @@ class StubAdvisor:
         self.suggestion = suggestion
 
     def suggest(
-        self, goal: str, template: GoalTemplate | None, profile: list[ProfileSkill]
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: object = None,
     ) -> GoalSuggestion:
         return self.suggestion
 
@@ -337,3 +345,71 @@ def test_claude_advisor_caps_and_clips_long_answers(graph) -> None:
     assert len(result.skills) == 3
     assert len(result.reason) == 200
     assert all(len(s.reason) == 200 for s in result.skills)
+
+
+@pytest.mark.parametrize(
+    ("goal", "template", "golang_level"),
+    [
+        ("To be Senior go lang developer", "Learn Golang", Level.ADVANCED),
+        ("learn go", "Learn Golang", Level.INTERMEDIATE),
+        ("junior golang developer", "Learn Golang", Level.BEGINNER),
+    ],
+)
+def test_seniority_shifts_stack_goal_level(graph, catalog, goal, template, golang_level) -> None:
+    report = analyze(goal, [], graph=graph, catalog=catalog, advisor=FailingAdvisor())
+    assert report.matched_template == template
+    assert next(i for i in report.items if i.name == "Golang").required_level is golang_level
+
+
+def test_senior_role_template_matches_and_levels_up(graph, catalog) -> None:
+    report = analyze(
+        "I want to be a Senior Backend Python developer",
+        [],
+        graph=graph,
+        catalog=catalog,
+        advisor=FailingAdvisor(),
+    )
+    assert report.matched_template == "Backend Python developer"
+    assert report.seniority == "senior"
+    levels = {i.name: i.required_level for i in report.items}
+    assert levels["Python"] is Level.EXPERT  # advanced + 1
+    assert levels["Redis"] is Level.INTERMEDIATE  # beginner + 1
+
+
+def test_no_seniority_keeps_template_levels(graph, catalog) -> None:
+    report = analyze(
+        "Backend Python developer", [], graph=graph, catalog=catalog, advisor=FailingAdvisor()
+    )
+    assert report.seniority is None
+    assert {i.name: i.required_level for i in report.items}["Python"] is Level.ADVANCED
+
+
+def test_fuzzy_goal_match_ignores_shared_role_words(catalog) -> None:
+    assert catalog.match("golang developer") is None
+    assert catalog.match("backend pyhton developer").id == "backend-python"
+
+
+def test_ai_suggestions_are_optional_and_explained(graph, catalog) -> None:
+    advisor = StubAdvisor(
+        GoalSuggestion(
+            in_scope=True,
+            reason="ok",
+            skills=[
+                SuggestedSkill(
+                    skill_id=88, min_level=Level.INTERMEDIATE, reason="Go services run on k8s."
+                ),
+            ],
+        )
+    )
+    report = analyze("Senior Go developer", [], graph=graph, catalog=catalog, advisor=advisor)
+    items = {i.name: i for i in report.items}
+    assert items["Kubernetes"].optional
+    assert items["Kubernetes"].note == "AI: Go services run on k8s."
+    assert not items["Golang"].optional
+
+
+def test_out_of_scope_message_quotes_the_users_goal(graph, catalog) -> None:
+    report = analyze(
+        "Accounting in Petrol sector", [], graph=graph, catalog=catalog, advisor=FailingAdvisor()
+    )
+    assert report.message.startswith("We couldn't match “Accounting in Petrol sector”")

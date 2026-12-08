@@ -113,7 +113,18 @@ function createPicker(root, { placeholder, allowCustom, onPick }) {
 
 // ---------- Profile ----------
 
-const profile = { skills: [] };
+// The browser remembers the last profile id, so the plain address brings you back (D6).
+const LAST_PROFILE_KEY = "beyondpath.lastProfile";
+const remembered = {
+  get() { try { return localStorage.getItem(LAST_PROFILE_KEY); } catch { return null; } },
+  set(id) { try { localStorage.setItem(LAST_PROFILE_KEY, id); } catch { /* storage blocked */ } },
+  clear() { try { localStorage.removeItem(LAST_PROFILE_KEY); } catch { /* storage blocked */ } },
+};
+
+const profile = {
+  id: new URLSearchParams(location.search).get("profile") ?? remembered.get(),
+  skills: [],
+};
 const goalEdits = { added: new Set(), removed: new Set() };
 
 const skillPicker = createPicker($("skill-picker"), {
@@ -218,7 +229,12 @@ function banner(kind, text) {
 const STATUS_LABEL = {
   has: "you have it", likely_known: "likely known", below_level: "level up", missing: "to learn",
 };
-const SOURCE_LABEL = { template: "goal profile", ai: "AI", user: "you" };
+
+// AI suggestions you don't have yet are recommendations, not requirements.
+const displayStatus = (item) =>
+  item.optional && (item.status === "missing" || item.status === "below_level") ? "recommended" : item.status;
+STATUS_LABEL.recommended = "recommended";
+const SOURCE_LABEL = { template: "your goal", ai: "AI", user: "you" };
 
 function renderGap(report) {
   const notes = [];
@@ -226,8 +242,9 @@ function renderGap(report) {
   if (report.advisor === "unavailable") notes.push("AI suggestions are unavailable, so this is the standard analysis.");
   if (notes.length) banner("warn", notes.join(" "));
   else if (report.matched_template) {
+    const level = report.seniority ? ` · level: ${report.seniority}` : "";
     const area = report.area ? ` · area: ${report.area}` : "";
-    banner("info", `Matched goal: ${report.matched_template}${area}`);
+    banner("info", `Matched goal: ${report.matched_template}${level}${area}`);
   } else banner("info", "Goal analysed by AI.");
 
   $("gap-add").hidden = false;
@@ -235,7 +252,7 @@ function renderGap(report) {
     $("gap-result").replaceChildren(...[renderSkipped(report.skipped)].filter(Boolean));
     return;
   }
-  const count = (status) => report.items.filter((i) => i.status === status).length;
+  const count = (status) => report.items.filter((i) => displayStatus(i) === status).length;
   $("gap-result").replaceChildren(...[
     report.advisor === "used"
       ? el("p", { class: "summary ai-line" },
@@ -244,7 +261,8 @@ function renderGap(report) {
       : null,
     el("p", { class: "summary" },
       `${count("missing")} to learn · ${count("below_level")} to level up · ` +
-      `${count("likely_known")} likely known · ${count("has")} you already have`),
+      `${count("likely_known")} likely known · ${count("has")} you already have` +
+      (count("recommended") ? ` · ${count("recommended")} recommended by AI` : "")),
     el("table", {},
       el("thead", {}, el("tr", {}, ["Skill", "Needed level", "Your level", "Status", "Suggested by", ""].map((h) => el("th", {}, h)))),
       el("tbody", {}, report.items.map((item) =>
@@ -252,12 +270,12 @@ function renderGap(report) {
           el("td", {}, item.name, item.note ? el("div", { class: "note-line" }, item.note) : null),
           el("td", {}, item.required_level),
           el("td", {}, item.current_level ?? "—"),
-          el("td", { class: `status ${item.status}` }, STATUS_LABEL[item.status]),
+          el("td", { class: `status ${displayStatus(item)}` }, STATUS_LABEL[displayStatus(item)]),
           el("td", {}, el("span", { class: item.source === "ai" ? "tag ai" : "tag" }, SOURCE_LABEL[item.source])),
           el("td", { class: "actions" },
             item.status === "has" ? null
               : el("button", { type: "button", class: "link", title: "Add this skill to your profile",
-                               onclick: () => confirmKnown(item) }, "I know this"),
+                               onclick: (e) => openKnownForm(e.target.closest("tr"), item) }, "I know this"),
             el("button", { type: "button", class: "remove", "aria-label": `Skip ${item.name}`, title: "I don't need this",
                            onclick: () => skipSkill(item, report) }, "✕")))))),
     renderSkipped(report.skipped),
@@ -286,10 +304,32 @@ function skipSkill(item, report) {
 }
 
 // "I know this": move the skill into the profile at the needed level (or the inferred one).
-function confirmKnown(item) {
-  const level = item.status === "likely_known" ? item.current_level : item.required_level;
+// "I know this": a small form under the row to confirm the level and years honestly.
+const LEVELS = ["beginner", "intermediate", "advanced", "expert"];
+
+function openKnownForm(row, item) {
+  document.querySelector(".known-form")?.remove();
+  const existing = profile.skills.find((s) => s.skill_id === item.skill_id);
+  const suggested = item.status === "likely_known" ? item.current_level : item.required_level;
+  const level = el("select", { "aria-label": `Your ${item.name} level` },
+    LEVELS.map((l) => el("option", { value: l, selected: l === (existing?.level ?? suggested) }, l)));
+  const years = el("input", { type: "number", min: "0", max: "40", step: "0.5",
+                              value: String(existing?.years ?? 1), "aria-label": "Years" });
+  const form = el("tr", { class: "known-form" },
+    el("td", { colspan: "6" },
+      el("form", { onsubmit: (e) => { e.preventDefault(); confirmKnown(item, level.value, Number(years.value) || 0); } },
+        el("span", {}, `Add ${item.name} to your skills:`),
+        level,
+        el("span", { class: "suffix" }, years, " yrs"),
+        el("button", { type: "submit", class: "primary" }, "Save"),
+        el("button", { type: "button", class: "link", onclick: () => form.remove() }, "Cancel"))));
+  row.after(form);
+  level.focus();
+}
+
+function confirmKnown(item, level, years) {
   profile.skills = profile.skills.filter((s) => s.skill_id !== item.skill_id);
-  profile.skills.push({ skill_id: item.skill_id, name: item.name, level, years: 1 });
+  profile.skills.push({ skill_id: item.skill_id, name: item.name, level, years });
   renderSkills();
   analyze();
 }
@@ -297,6 +337,59 @@ function confirmKnown(item) {
 function restoreSkill(skillId) {
   goalEdits.removed.delete(skillId);
   analyze();
+}
+
+// ---------- Saving (D6) ----------
+
+function profilePayload() {
+  return {
+    name: $("name").value.trim(),
+    total_years: Number($("total-years").value) || 0,
+    experience: $("experience").value.trim(),
+    goal: $("goal").value.trim(),
+    skills: profile.skills,
+    added: [...goalEdits.added],
+    removed: [...goalEdits.removed],
+  };
+}
+
+// Create the profile on first save, update it afterwards; the id lives in the URL.
+async function saveProfile() {
+  const body = JSON.stringify(profilePayload());
+  const saved = profile.id
+    ? await api(`/api/profiles/${profile.id}`, { method: "PUT", body })
+    : await api("/api/profiles", { method: "POST", body });
+  if (!profile.id) {
+    profile.id = saved.id;
+    history.replaceState(null, "", `?profile=${saved.id}`);
+  }
+  remembered.set(saved.id);
+  $("save-status").textContent = "Saved. Keep this page's link to share it or come back later to your progress.";
+  return saved;
+}
+
+async function loadProfile() {
+  if (!profile.id) return;
+  try {
+    const saved = await api(`/api/profiles/${profile.id}`);
+    history.replaceState(null, "", `?profile=${saved.id}`);
+    remembered.set(saved.id);
+    $("name").value = saved.name;
+    $("total-years").value = saved.total_years;
+    $("experience").value = saved.experience;
+    $("goal").value = saved.goal;
+    profile.skills = saved.skills;
+    saved.added.forEach((id) => goalEdits.added.add(id));
+    saved.removed.forEach((id) => goalEdits.removed.add(id));
+    renderSkills();
+    if (saved.last_report) renderGap(saved.last_report);
+    $("save-status").textContent = "Profile loaded.";
+  } catch {
+    profile.id = null;
+    remembered.clear();
+    history.replaceState(null, "", location.pathname);
+    banner("warn", "That saved profile wasn't found, so you're starting a new one.");
+  }
 }
 
 async function analyze({ refreshAi = false } = {}) {
@@ -310,16 +403,9 @@ async function analyze({ refreshAi = false } = {}) {
   $("gap-result").replaceChildren(
     el("p", { class: "summary loading" }, "Analyzing your skills for this goal… AI suggestions can take a few seconds."));
   try {
-    const report = await api("/api/gap-analysis", {
-      method: "POST",
-      body: JSON.stringify({
-        goal,
-        skills: profile.skills,
-        added: [...goalEdits.added],
-        removed: [...goalEdits.removed],
-        refresh_ai: refreshAi,
-      }),
-    });
+    await saveProfile();
+    const params = new URLSearchParams({ refresh_ai: refreshAi });
+    const report = await api(`/api/profiles/${profile.id}/analysis?${params}`, { method: "POST" });
     renderGap(report);
   } catch (err) {
     $("gap-result").replaceChildren();
@@ -347,3 +433,9 @@ const goalPicker = createPicker($("goal-picker"), {
 });
 
 $("analyze").addEventListener("click", () => analyze());
+$("new-profile").addEventListener("click", () => {
+  if (!confirm("Start a new, empty profile? Your current one stays saved at its link.")) return;
+  remembered.clear();
+  location.href = location.pathname;
+});
+loadProfile();
