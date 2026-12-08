@@ -11,7 +11,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import Field
 from starlette.datastructures import State
 
-from beyond_path.advisor import DEFAULT_MODEL, ClaudeAdvisor, SkillAdvisor
+from beyond_path.advisor import DEFAULT_MODEL, ClaudeAdvisor, OfflineAdvisor, SkillAdvisor
 from beyond_path.advisor_cache import CachedAdvisor, PinnedAdvisor
 from beyond_path.gap import analyze
 from beyond_path.goals import GoalCatalog
@@ -42,6 +42,9 @@ RULES_FILE = ROOT / "transfer_rules.json"
 TOPICS_FILE = ROOT / "topics.json"
 DB_FILE = Path(os.environ.get("BEYOND_PATH_DB", ROOT / "beyond_path.db"))
 PACKAGE_DIR = Path(__file__).resolve().parent
+# The page's AI switch (D2). Per request, so turning AI off affects only that browser.
+AI_HEADER = "X-BeyondPath-AI"
+OFFLINE = OfflineAdvisor()
 templates = Jinja2Templates(directory=PACKAGE_DIR / "templates")
 
 
@@ -114,7 +117,7 @@ def create_app(
         ai: bool = False,
     ) -> SkillSearchResult:
         state = request.app.state
-        return search(q, graph=state.graph, advisor=state.advisor, use_ai=ai)
+        return search(q, graph=state.graph, advisor=_advisor(request), use_ai=ai)
 
     @app.get("/health")
     def health() -> dict[str, str | int]:
@@ -123,7 +126,9 @@ def create_app(
     @app.post("/api/gap-analysis")
     def gap_analysis(body: GapRequest, request: Request) -> GapReport:
         """Stateless analysis: nothing is saved."""
-        return run_analysis(request.app.state, body, refresh_ai=body.refresh_ai)
+        return run_analysis(
+            request.app.state, body, refresh_ai=body.refresh_ai, advisor=_advisor(request)
+        )
 
     @app.post("/api/profiles", status_code=status.HTTP_201_CREATED)
     def create_profile(body: ProfileIn, request: Request) -> Profile:
@@ -142,6 +147,11 @@ def create_app(
         """Analyse a saved profile and store the report with it (D6)."""
         state = request.app.state
         profile = _found(state.store.get(profile_id))
+        if not _ai_on(request):
+            # AI off: no saved AI answer either, so the result is what rules alone give.
+            report = run_analysis(state, profile, advisor=OFFLINE)
+            state.store.save_report(profile_id, report)
+            return report
         saved, key = (None, None) if refresh_ai else state.store.get_ai(profile_id)
         pinned = PinnedAdvisor(state.advisor, saved, key)
         report = run_analysis(state, profile, refresh_ai=refresh_ai, advisor=pinned)
@@ -168,10 +178,11 @@ def create_app(
             profile.skills,
             graph=state.graph,
             topics=state.topics,
-            advisor=state.advisor,
+            advisor=_advisor(request),
             background=Background.of(profile.total_years, profile.experience, profile.skills),
             minutes_per_day=minutes_per_day,
-            previous=profile.last_path,
+            # AI off: don't reuse earlier AI tips and hours either.
+            previous=profile.last_path if _ai_on(request) else None,
         )
         path.changes = diff_paths(
             profile.last_path,
@@ -224,7 +235,7 @@ def create_app(
             body.skill_id,
             body.topic,
             graph=state.graph,
-            advisor=state.advisor,
+            advisor=_advisor(request),
             profile=profile.skills,
             background=Background.of(profile.total_years, profile.experience, profile.skills),
         )
@@ -263,6 +274,14 @@ def _progress(state: State, profile_id: str, path: LearningPath) -> ProgressRepo
         recent=state.store.sessions_since(profile_id, datetime.now(UTC) - timedelta(days=2)),
         today=_today(),
     )
+
+
+def _ai_on(request: Request) -> bool:
+    return request.headers.get(AI_HEADER, "on").lower() != "off"
+
+
+def _advisor(request: Request) -> SkillAdvisor:
+    return request.app.state.advisor if _ai_on(request) else OFFLINE
 
 
 def _path_of(profile: Profile) -> LearningPath:

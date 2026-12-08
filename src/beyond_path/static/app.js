@@ -12,9 +12,22 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// The AI switch (D2) is per browser: off sends a header that makes every AI call
+// fail on purpose, so the page shows the same fallback as a real outage.
+const AI_KEY = "beyondpath.ai";
+const aiSetting = {
+  get() { try { return localStorage.getItem(AI_KEY) !== "off"; } catch { return true; } },
+  set(on) { try { localStorage.setItem(AI_KEY, on ? "on" : "off"); } catch { /* storage blocked */ } },
+};
+
+function showAiSwitch(on) {
+  $("ai-on").checked = on;
+  $("ai-off-note").hidden = on;
+}
+
 async function api(path, options = {}) {
   const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-BeyondPath-AI": aiSetting.get() ? "on" : "off" },
     ...options,
   });
   const body = await response.json();
@@ -947,6 +960,78 @@ const goalPicker = createPicker($("goal-picker"), {
     goalPicker.clear();
     addToGoal(selection);
   },
+});
+
+// ---------- Examples ----------
+
+// Three role changes to try the app without typing. Each becomes its own saved profile.
+const EXAMPLES = [
+  {
+    label: "PHP → Python backend",
+    name: "Example: PHP developer",
+    total_years: 9,
+    experience: "Backend developer at a fintech: REST APIs and payment integrations in Laravel.",
+    goal: "Backend Python developer",
+    skills: [
+      { skill_id: 1, name: "PHP", level: "expert", years: 8 },
+      { skill_id: 4, name: "Laravel", level: "advanced", years: 6 },
+      { skill_id: 5, name: "MySQL", level: "advanced", years: 6 },
+    ],
+  },
+  {
+    label: "Java backend → React frontend",
+    name: "Example: Java developer",
+    total_years: 8,
+    experience: "Built internal banking services with Spring Boot, plus a few Thymeleaf admin pages.",
+    goal: "Junior React developer",
+    skills: [
+      { skill_id: 56, name: "Java", level: "expert", years: 7 },
+      { skill_id: 80, name: "Spring Boot", level: "advanced", years: 5 },
+      { skill_id: 14, name: "PostgreSQL", level: "intermediate", years: 4 },
+    ],
+  },
+  {
+    label: "Data analyst → AI engineer",
+    name: "Example: data analyst",
+    total_years: 3,
+    experience: "Data analyst: weekly reports and dashboards from SQL and Pandas.",
+    goal: "AI engineer",
+    skills: [
+      { skill_id: 75, name: "Python", level: "intermediate", years: 3 },
+      { skill_id: 173, name: "Pandas", level: "advanced", years: 3 },
+      { skill_id: 92, name: "SQL", level: "intermediate", years: 3 },
+    ],
+  },
+];
+
+async function tryExample(example, button) {
+  const buttons = [...$("examples").querySelectorAll("button")];
+  buttons.forEach((b) => { b.disabled = true; });
+  button.textContent = "Loading…";
+  try {
+    const { label, ...data } = example;
+    const body = JSON.stringify({ ...data, added: [], removed: [] });
+    const saved = await api("/api/profiles", { method: "POST", body });
+    await api(`/api/profiles/${saved.id}/analysis`, { method: "POST" });
+    remembered.set(saved.id);
+    location.href = `${location.pathname}?profile=${saved.id}`;
+  } catch (err) {
+    banner("warn", err.message);
+    buttons.forEach((b) => { b.disabled = false; });
+    button.textContent = example.label;
+  }
+}
+
+for (const example of EXAMPLES) {
+  const button = el("button", { type: "button", class: "chip example",
+    onclick: () => tryExample(example, button) }, example.label);
+  $("examples").append(button);
+}
+
+showAiSwitch(aiSetting.get());
+$("ai-on").addEventListener("change", (event) => {
+  aiSetting.set(event.target.checked);
+  showAiSwitch(event.target.checked);
 });
 
 $("analyze").addEventListener("click", () => analyze());

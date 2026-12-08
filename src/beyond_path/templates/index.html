@@ -8,13 +8,22 @@
 </head>
 <body>
 <header class="top">
-  <h1>BeyondPath</h1>
+  <div class="top-row">
+    <h1>BeyondPath</h1>
+    <label class="ai-switch" title="Off: the app works as if the AI were down, using rules only.">
+      <input id="ai-on" type="checkbox" role="switch" checked> <span>AI</span>
+    </label>
+  </div>
   <p>Find your gaps and the path into a new stack.</p>
+  <p id="ai-off-note" class="hint warn-note" hidden>AI is off: you see the rule-based results the app gives when the AI is down. Run the analysis or build the path again to see it.</p>
 </header>
 
 <main>
   <section class="card" aria-labelledby="profile-h">
     <h2 id="profile-h">1. Your profile</h2>
+    <div class="examples" id="examples">
+      <span class="hint">New here? Try an example:</span>
+    </div>
     <div class="row">
       <label>Name <input id="name" autocomplete="off" maxlength="60" placeholder="Maria"></label>
       <label class="narrow">Total experience

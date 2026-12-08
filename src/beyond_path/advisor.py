@@ -168,6 +168,43 @@ class SkillAdvisor(Protocol):
     ) -> OrderArgument: ...
 
 
+class OfflineAdvisor:
+    """Stands in for the LLM when the user turns AI off: every call fails like an outage,
+    so the app shows exactly what it does when the LLM is down (D2)."""
+
+    def suggest(
+        self,
+        goal: str,
+        template: GoalTemplate | None,
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> GoalSuggestion:
+        raise AdvisorError("AI is turned off")
+
+    def match_skill(self, text: str) -> SkillMatch:
+        raise AdvisorError("AI is turned off")
+
+    def plan_tips(
+        self,
+        goal: str,
+        steps: list[StepDraft],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> PathTips:
+        raise AdvisorError("AI is turned off")
+
+    def argue_order(
+        self,
+        goal: str,
+        step: str,
+        topic: str,
+        prerequisites: list[str],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> OrderArgument:
+        raise AdvisorError("AI is turned off")
+
+
 class ClaudeAdvisor:
     def __init__(
         self,
