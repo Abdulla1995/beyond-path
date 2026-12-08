@@ -140,6 +140,12 @@ class Background(BaseModel):
     total_years: float = Field(0, ge=0, le=50)
     experience: str = Field("", max_length=500, description="Short free-text summary")
 
+    @classmethod
+    def of(cls, total_years: float, experience: str, skills: list[ProfileSkill]) -> "Background":
+        """Total years left empty → the longest single skill's years, a safe lower bound."""
+        years = total_years or max((s.years for s in skills), default=0)
+        return cls(total_years=years, experience=experience)
+
 
 class ProfileIn(Background):
     name: str = Field("", max_length=60)
@@ -163,6 +169,13 @@ class Topic(BaseModel):
     note: str | None = None
 
 
+class Saving(BaseModel):
+    """One line of a step's hour calculation, e.g. −8.4 h for 9 years of experience."""
+
+    hours: float
+    reason: str
+
+
 class PathStep(BaseModel):
     skill_id: int
     name: str
@@ -173,6 +186,14 @@ class PathStep(BaseModel):
     topics: list[Topic]
     fast_track: str | None = Field(None, description="Why fewer hours than from scratch")
     tip: str | None = Field(None, description="AI tip for this person")
+    base_hours: float | None = Field(None, description="Hours for the level jump from scratch")
+    savings: list["Saving"] = Field(
+        default_factory=list, description="What cut the hours, each in hours (negative adds)"
+    )
+    rule_hours: float | None = Field(None, description="Hours by rules alone, before the AI")
+    ai_hours: float | None = Field(None, description="AI estimate, already kept within limits")
+    ai_hours_reason: str | None = None
+    project: str | None = Field(None, description="AI idea for the step's practice project")
 
 
 class PathChanges(BaseModel):
@@ -211,6 +232,10 @@ class TopicProgress(BaseModel):
     sessions_total: int
     sessions_logged: int = Field(0, description="Sessions actually logged, ticked or not")
     done: bool
+    earlier: bool = Field(False, description="Ticked before this path was built")
+    earlier_level: Level | None = Field(
+        None, description="Ticked earlier at a lower level than this step needs, so not done"
+    )
 
 
 class StepProgress(BaseModel):

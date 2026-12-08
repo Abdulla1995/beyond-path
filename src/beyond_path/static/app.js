@@ -246,7 +246,11 @@ function setGapCollapsed(collapsed) {
   toggle.setAttribute("aria-expanded", String(!collapsed));
 }
 
+const SENIOR_NOTE =
+  "Senior covers the knowledge: needed levels go up one step, at most to advanced. The experience comes from applying it at work.";
+
 function renderGap(report) {
+  view.report = report;
   const notes = [];
   if (report.message) notes.push(report.message);
   if (report.advisor === "unavailable") notes.push("AI suggestions are unavailable, so this is the standard analysis.");
@@ -288,6 +292,9 @@ function renderGap(report) {
     el("p", { class: "summary" },
       `${toLearn.length} to learn · ${recommended.length} recommended by AI · ${covered.length} already covered`),
 
+    ["senior", "lead", "staff", "principal"].includes(report.seniority)
+      ? el("p", { class: "hint info" }, SENIOR_NOTE)
+      : null,
     el("h3", {}, "To learn"),
     el("p", { class: "hint info" }, "Only these skills go into your learning path."),
     toLearn.length
@@ -301,7 +308,7 @@ function renderGap(report) {
 
     recommended.length ? el("h3", {}, "Recommended by AI") : null,
     recommended.length
-      ? el("p", { class: "hint info" }, "Optional extras, not in your path. Add the ones you want.")
+      ? el("p", { class: "hint info" }, "Nice to have, but not needed for your goal. Want to go further? Add any of these to your path.")
       : null,
     recommended.length
       ? table(["Skill", "Suggested level", ""], recommended.map((item) =>
@@ -657,6 +664,18 @@ function newGoal() {
   $("goal").select();
 }
 
+// Topics finished before this path existed say so, and say when they no longer count.
+function earlierNote(tp, step) {
+  if (tp?.earlier_level) {
+    return el("div", { class: "note-line hint info" },
+      `Done earlier at ${tp.earlier_level} level · now needed at ${step.to_level}, so it's open again.`);
+  }
+  if (tp?.done && tp.earlier) {
+    return el("div", { class: "note-line hint info" }, "Done earlier, in a previous path.");
+  }
+  return null;
+}
+
 // A done topic shows what was really logged, never "33/33" for a plain tick.
 function topicTime(topic, tp) {
   if (!tp) return hoursText(topic.hours);
@@ -680,18 +699,49 @@ function durationText(days) {
   return `about ${years} year${years === 1 ? "" : "s"}${rest ? ` ${rest} month${rest === 1 ? "" : "s"}` : ""}`;
 }
 
+// Show how a step's hours were worked out: from scratch, minus what you already know.
+function renderCalculation(step) {
+  if (step.base_hours == null) {
+    return step.fast_track ? el("p", { class: "step-note" }, step.fast_track) : null;  // older paths
+  }
+  if (!step.savings.length) {
+    return el("p", { class: "calc" }, `${hoursText(step.base_hours)} from ${step.from_level ?? "scratch"} to ${step.to_level}.`);
+  }
+  // One short line; the full calculation sits behind "?" so the step stays readable.
+  const start = `${hoursText(step.base_hours)} from ${step.from_level ?? "scratch"} to ${step.to_level}`;
+  const details = el("span", { class: "why-tip", role: "tooltip" },
+    el("span", { class: "why-line" }, start),
+    ...step.savings.map((saving) => saving.hours >= 0
+      ? el("span", { class: "why-line saving" }, `− ${hoursText(saving.hours)} ${saving.reason}`)
+      : el("span", { class: "why-line added" }, `+ ${hoursText(-saving.hours)} ${saving.reason}`)),
+    el("strong", { class: "why-line" }, `= ${hoursText(step.hours)}`));
+  return el("p", { class: "calc" },
+    `${start} → `, el("strong", {}, hoursText(step.hours)), " ",
+    el("span", { class: "why", tabindex: "0", "aria-label": "How this was calculated" }, "?", details));
+}
+
 function renderPathSummary(path) {
   const hours = path.required_hours;
   const days = path.required_sessions;
   const faster = [30, 60, 90].find((m) => m > path.minutes_per_day);
+  const fromScratch = path.steps.reduce((sum, st) => sum + (st.base_hours ?? st.hours), 0);
+  const saved = Math.round((fromScratch - hours) * 10) / 10;
+  const senior = ["senior", "lead", "staff", "principal"].includes(view.report?.seniority);
   return el("div", { class: "path-summary" },
     el("p", { class: "path-total" }, `${hoursText(hours)} of learning`),
+    saved > 0
+      ? el("p", { class: "calc" },
+          `${hoursText(fromScratch)} from scratch `,
+          el("span", { class: "saving" }, `− ${hoursText(saved)} for what you already know`),
+          " (see each step).")
+      : null,
     el("p", {}, `At ${path.minutes_per_day} min a day: ${days} sessions, ${durationText(days)}, `,
       el("strong", {}, `done around ${dateText(path.finish_date)}`), "."),
     faster && days > 0
       ? el("p", { class: "hint info" },
           `With ${faster} min a day it would take ${durationText(Math.ceil((hours * 60) / faster))}.`)
-      : null);
+      : null,
+    senior ? el("p", { class: "hint info" }, SENIOR_NOTE) : null);
 }
 
 function renderChanges(changes) {
@@ -731,7 +781,8 @@ function renderPath(path = view.path) {
                           onchange: (e) => onTopicToggle(e.currentTarget, step.skill_id, t.title) }),
             el("span", {}, t.title)),
           el("span", { class: "topic-time" }, topicTime(t, topicProgress.get(t.title))),
-          t.note ? el("div", { class: "note-line" }, t.note) : null);
+          t.note ? el("div", { class: "note-line" }, t.note) : null,
+          earlierNote(topicProgress.get(t.title), step));
       })));
     details.open = view.open.has(step.skill_id);
     return el("li", { class: sp?.done ? "step done" : "step", "data-step": String(step.skill_id) },
@@ -742,8 +793,9 @@ function renderPath(path = view.path) {
         el("span", { class: "step-time" },
           sp ? `${sp.done_topics.length}/${sp.total_topics} topics · ${hoursText(sp.hours_left)} left`
              : `${hoursText(step.hours)} · ${step.sessions} sessions`)),
-      step.fast_track ? el("p", { class: "step-note" }, step.fast_track) : null,
+      renderCalculation(step),
       step.tip ? el("p", { class: "step-tip" }, el("span", { class: "tag ai" }, "AI tip"), " ", step.tip) : null,
+      step.project ? el("p", { class: "step-tip" }, el("span", { class: "tag ai" }, "AI project idea"), " ", step.project) : null,
       details);
   };
 
@@ -764,6 +816,10 @@ function renderPath(path = view.path) {
 
 async function buildPath() {
   if (!profile.id) return pathBanner("warn", "Run the gap analysis first.");
+  const minutes = Number($("minutes").value);
+  if (!Number.isInteger(minutes) || minutes < 20 || minutes > 480) {
+    return pathBanner("warn", "Minutes per day must be a whole number from 20 to 480 (8 hours).");
+  }
   const button = $("build-path");
   button.disabled = true;
   button.textContent = "Building…";
@@ -771,7 +827,7 @@ async function buildPath() {
   $("path-result").replaceChildren(
     el("p", { class: "summary loading" }, "Ordering your steps and estimating time… AI tips can take a few seconds."));
   try {
-    const params = new URLSearchParams({ minutes_per_day: Number($("minutes").value) || 20 });
+    const params = new URLSearchParams({ minutes_per_day: minutes });
     await loadProgress(await api(`/api/profiles/${profile.id}/path?${params}`, { method: "POST" }));
   } catch (err) {
     $("path-result").replaceChildren();

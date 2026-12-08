@@ -65,7 +65,7 @@ def run_analysis(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"Unknown skill ids: {unknown}"
         )
-    background = Background(total_years=data.total_years, experience=data.experience)
+    background = Background.of(data.total_years, data.experience, data.skills)
     if refresh_ai:
         state.advisor.forget(data.goal, data.skills, background)
     return analyze(
@@ -154,7 +154,7 @@ def create_app(
     def build_profile_path(
         profile_id: str,
         request: Request,
-        minutes_per_day: Annotated[int, Query(ge=5, le=480)] = 20,
+        minutes_per_day: Annotated[int, Query(ge=20, le=480)] = 20,
     ) -> LearningPath:
         """Build the learning path from the profile's last gap analysis and store it (D7)."""
         state = request.app.state
@@ -169,11 +169,16 @@ def create_app(
             graph=state.graph,
             topics=state.topics,
             advisor=state.advisor,
-            background=Background(total_years=profile.total_years, experience=profile.experience),
+            background=Background.of(profile.total_years, profile.experience, profile.skills),
             minutes_per_day=minutes_per_day,
             previous=profile.last_path,
         )
-        path.changes = diff_paths(profile.last_path, path, state.store.done_topics(profile_id))
+        path.changes = diff_paths(
+            profile.last_path,
+            path,
+            state.store.done_topics(profile_id),
+            state.store.done_levels(profile_id),
+        )
         state.store.save_path(profile_id, path)
         return path
 
@@ -193,7 +198,7 @@ def create_app(
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That topic isn't in your path."
             )
-        state.store.set_topic(profile_id, body.skill_id, body.topic, body.done)
+        state.store.set_topic(profile_id, body.skill_id, body.topic, body.done, step.to_level)
         if not body.done:
             # A topic whose time is fully logged would stay done by time alone,
             # so unticking it goes back to its last session.
@@ -221,7 +226,7 @@ def create_app(
             graph=state.graph,
             advisor=state.advisor,
             profile=profile.skills,
-            background=Background(total_years=profile.total_years, experience=profile.experience),
+            background=Background.of(profile.total_years, profile.experience, profile.skills),
         )
 
     @app.post("/api/profiles/{profile_id}/progress/sessions")
@@ -254,6 +259,7 @@ def _progress(state: State, profile_id: str, path: LearningPath) -> ProgressRepo
         path,
         state.store.done_topics(profile_id),
         studied=state.store.studied_minutes(profile_id),
+        done_levels=state.store.done_levels(profile_id),
         recent=state.store.sessions_since(profile_id, datetime.now(UTC) - timedelta(days=2)),
         today=_today(),
     )

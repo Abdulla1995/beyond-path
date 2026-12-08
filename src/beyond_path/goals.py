@@ -51,12 +51,17 @@ def read_seniority(goal: str) -> Seniority:
 
 
 def shift_levels(template: GoalTemplate, shift: int) -> GoalTemplate:
+    """Senior raises levels but never past advanced: expert is mastery, not a role need."""
     if shift == 0:
         return template
-    skills = [
-        r.model_copy(update={"min_level": Level.from_rank(r.min_level.rank + shift)})
-        for r in template.skills
-    ]
+
+    def shifted(level: Level) -> Level:
+        rank = level.rank + shift
+        if shift > 0:
+            rank = min(rank, max(level.rank, Level.ADVANCED.rank))
+        return Level.from_rank(rank)
+
+    skills = [r.model_copy(update={"min_level": shifted(r.min_level)}) for r in template.skills]
     return template.model_copy(update={"skills": skills})
 
 

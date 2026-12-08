@@ -1,9 +1,16 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from beyond_path.advisor import AdvisorError, GoalSuggestion, PathTips, StepDraft, StepTip
+from beyond_path.advisor import (
+    AdvisorError,
+    GoalSuggestion,
+    PathTips,
+    StepDraft,
+    StepTip,
+    TopicHours,
+)
 from beyond_path.main import SKILLS_FILE, TOPICS_FILE, create_app
 from beyond_path.models import (
     AdvisorStatus,
@@ -11,6 +18,7 @@ from beyond_path.models import (
     GapItem,
     GapReport,
     GapStatus,
+    LearningPath,
     Level,
     ProfileSkill,
     Source,
@@ -164,7 +172,10 @@ def test_generic_topics_when_skill_has_no_list(graph, topics) -> None:
         "Core concepts",
         "Hands-on practice project",
     ]
+    # The project has a fixed 2 h; the other 18 h are shared 3:4. Nothing is a saving.
+    assert [t.hours for t in path.steps[0].topics] == [7.7, 10.3, 2]
     assert path.steps[0].hours == 20
+    assert path.steps[0].savings == []
 
 
 def test_ai_tips_and_familiar_topics_are_validated(graph, topics) -> None:
@@ -194,7 +205,7 @@ def test_ai_tips_and_familiar_topics_are_validated(graph, topics) -> None:
     assert "Testing and benchmarks with go test" in familiar
     assert "Made-up topic" not in {t.title for t in step.topics}
     assert len(path.steps) == 1
-    assert advisor.seen[0].topics[0].startswith("Syntax")
+    assert advisor.seen[0].topics[0].title.startswith("Syntax")
 
 
 def test_minutes_per_day_changes_sessions_not_hours(graph, topics) -> None:
@@ -314,3 +325,181 @@ def test_a_changed_level_asks_the_ai_again(graph, topics) -> None:
     first = build_path(report(item(GOLANG, "Golang", Level.INTERMEDIATE)), php_dev(), **args)
     build_path(report(item(GOLANG, "Golang", Level.ADVANCED)), php_dev(), previous=first, **args)
     assert len(advisor.asked) == 2
+
+
+def test_step_explains_its_hours(graph, topics) -> None:
+    path = build_path(
+        report(item(PYTHON, "Python", Level.ADVANCED)),
+        php_dev(),
+        graph=graph,
+        topics=topics,
+        advisor=TipAdvisor(None),
+        background=Background(total_years=9),
+        today=lambda: TODAY,
+    )
+    step = path.steps[0]
+    assert step.base_hours == 140
+    reasons = {s.reason: s.hours for s in step.savings}
+    assert reasons == {"programming fundamentals from PHP": 42.0, "9 years of experience": 14.0}
+    assert step.base_hours - sum(reasons.values()) == pytest.approx(step.hours)
+
+
+def test_capped_discount_parts_still_add_up(graph, topics) -> None:
+    # Node.js is a sibling of TypeScript (both under JavaScript) and PHP is another
+    # language: 40% + 30% + 10% for experience = 80%, capped at 60%.
+    profile = [*php_dev(), ProfileSkill(skill_id=33, name="Node.js", level=Level.ADVANCED, years=4)]
+    path = build_path(
+        report(item(26, "TypeScript", Level.INTERMEDIATE)),
+        profile,
+        graph=graph,
+        topics=topics,
+        advisor=TipAdvisor(None),
+        background=Background(total_years=9),
+        today=lambda: TODAY,
+    )
+    step = path.steps[0]
+    discount = sum(s.hours for s in step.savings if s.reason != "topics you likely know already")
+    assert discount == pytest.approx(step.base_hours * 0.6, abs=0.2)  # capped at 60%
+
+
+def test_empty_total_years_falls_back_to_longest_skill() -> None:
+    skills = [
+        ProfileSkill(skill_id=PHP, name="PHP", level=Level.EXPERT, years=7),
+        ProfileSkill(skill_id=MYSQL, name="MySQL", level=Level.ADVANCED, years=2),
+    ]
+    assert Background.of(0, "", skills).total_years == 7
+    assert Background.of(12, "", skills).total_years == 12
+    assert Background.of(0, "", []).total_years == 0
+
+
+def test_experience_discount_grows_with_years(graph) -> None:
+    assert transfer_discount(GOLANG, [], 4, graph).factor == 0
+    assert transfer_discount(GOLANG, [], 6, graph).factor == pytest.approx(0.1)
+    assert transfer_discount(GOLANG, [], 15, graph).factor == pytest.approx(0.15)
+
+
+def golang_path(graph, topics, ai_hours: float | None, years: float, previous=None, advisor=None):
+    """Go path where the AI asks for ai_hours in total, spread evenly over Go's topics."""
+    titles = [t.title for t in topics[GOLANG]]
+    per_topic = (
+        []
+        if ai_hours is None
+        else [TopicHours(title=title, hours=ai_hours / len(titles)) for title in titles]
+    )
+    advisor = advisor or TipAdvisor(
+        PathTips(
+            steps=[
+                StepTip(
+                    skill_id=GOLANG, tip="Goroutines.", topic_hours=per_topic, hours_reason="why"
+                )
+            ]
+        )
+    )
+    return build_path(
+        report(item(GOLANG, "Go", Level.INTERMEDIATE)),
+        [],
+        graph=graph,
+        topics=topics,
+        advisor=advisor,
+        background=Background(total_years=years),
+        previous=previous,
+        today=lambda: TODAY,
+    ).steps[0]
+
+
+def test_ai_hours_replace_rule_hours_and_explain_why(graph, topics) -> None:
+    step = golang_path(graph, topics, 40, years=6)
+    assert step.rule_hours == 54  # 60 h from scratch − 10% for 6 years
+    assert step.hours == pytest.approx(40, abs=0.2)
+    assert step.savings[-1].reason == "AI: why"
+    assert step.savings[-1].hours == pytest.approx(14, abs=0.2)
+
+
+def test_ai_can_never_make_an_experienced_person_slower(graph, topics) -> None:
+    assert golang_path(graph, topics, 500, years=6).hours == pytest.approx(54, abs=0.2)
+    assert golang_path(graph, topics, 1, years=6).hours == pytest.approx(54 * 0.4, abs=0.2)
+
+
+def test_ai_may_add_hours_for_a_newcomer_within_limits(graph, topics) -> None:
+    step = golang_path(graph, topics, 500, years=1)
+    assert step.hours == pytest.approx(60 * 1.4, abs=0.2)
+    assert step.savings[-1].hours < 0  # shown as added hours
+
+
+def test_rule_hours_when_the_ai_is_down_or_gives_no_estimate(graph, topics) -> None:
+    assert golang_path(graph, topics, None, years=6, advisor=TipAdvisor(None)).hours == 54
+    assert golang_path(graph, topics, None, years=6).hours == 54
+
+
+def test_rebuild_reuses_ai_hours_until_rule_hours_change(graph, topics) -> None:
+    first = golang_path(graph, topics, 40, years=6)
+    old = LearningPath(
+        goal="g",
+        minutes_per_day=60,
+        required_hours=first.hours,
+        required_sessions=first.sessions,
+        finish_date=TODAY,
+        already_known=[],
+        steps=[first],
+        advisor=AdvisorStatus.USED,
+        created_at=datetime.now(UTC),
+    )
+    down = TipAdvisor(None)
+    assert (
+        golang_path(graph, topics, None, years=6, previous=old, advisor=down).hours == first.hours
+    )
+    assert down.seen == []  # not asked at all
+    asked = TipAdvisor(None)
+    golang_path(graph, topics, None, years=12, previous=old, advisor=asked)
+    assert asked.seen  # more experience → new rule hours → ask again
+
+
+def test_experienced_people_spend_less_on_setup_more_on_practice(graph, topics) -> None:
+    newcomer = golang_path(graph, topics, None, years=1)  # Go has its own topic list
+    assert newcomer.topics[0].title == "Syntax, types and the toolchain (go run, go fmt)"
+
+    def generic(years: float) -> list[float]:
+        path = build_path(
+            report(item(21, "HTML", Level.INTERMEDIATE)),
+            [],
+            graph=graph,
+            topics=topics,
+            advisor=TipAdvisor(None),
+            background=Background(total_years=years),
+            today=lambda: TODAY,
+        )
+        return [t.hours for t in path.steps[0].topics]
+
+    assert generic(1) == [24, 32, 4]  # fixed 4 h project, the other 56 h split 3:4
+    assert generic(7) == [16.8, 33.6, 4]  # 56 h − 10% for experience, split 1:2
+
+
+def test_ai_sets_each_topic_and_names_the_project(graph, topics) -> None:
+    hours = {"Basics and setup": 8, "Core concepts": 14, "Hands-on practice project": 3}
+    advisor = TipAdvisor(
+        PathTips(
+            steps=[
+                StepTip(
+                    skill_id=21,
+                    tip="Like Thymeleaf, by hand.",
+                    topic_hours=[TopicHours(title=t, hours=h) for t, h in hours.items()],
+                    hours_reason="markup is small",
+                    project="A landing page for one of your Spring APIs.",
+                )
+            ]
+        )
+    )
+    path = build_path(
+        report(item(21, "HTML", Level.INTERMEDIATE)),
+        [],
+        graph=graph,
+        topics=topics,
+        advisor=advisor,
+        background=Background(total_years=7),
+        today=lambda: TODAY,
+    )
+    step = path.steps[0]
+    assert [t.hours for t in step.topics] == [8, 14, 3]
+    assert step.project == "A landing page for one of your Spring APIs."
+    assert step.rule_hours == 54.4  # 56 h − 10% for experience, plus the 4 h project
+    assert step.savings[-1].reason == "AI: markup is small"

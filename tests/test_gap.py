@@ -372,7 +372,7 @@ def test_senior_role_template_matches_and_levels_up(graph, catalog) -> None:
     assert report.matched_template == "Backend Python developer"
     assert report.seniority == "senior"
     levels = {i.name: i.required_level for i in report.items}
-    assert levels["Python"] is Level.EXPERT  # advanced + 1
+    assert levels["Python"] is Level.ADVANCED  # senior never goes past advanced
     assert levels["Docker"] is Level.INTERMEDIATE  # beginner + 1
 
 
@@ -491,3 +491,14 @@ def test_qa_template_needs_javascript_not_typescript(graph, catalog) -> None:
     items = {i.name: i for i in report.items}
     assert "TypeScript" not in items
     assert items["JavaScript"].status is GapStatus.HAS
+
+
+def test_senior_devops_tops_out_at_advanced(graph, catalog) -> None:
+    report = analyze(
+        "Senior DevOps engineer", [], graph=graph, catalog=catalog, advisor=FailingAdvisor()
+    )
+    levels = {i.name: i.required_level for i in report.items}
+    assert levels["Linux"] is Level.ADVANCED  # was advanced: stays
+    assert levels["Bash"] is Level.ADVANCED  # intermediate + 1
+    assert levels["AWS"] is Level.INTERMEDIATE  # beginner + 1
+    assert Level.EXPERT not in levels.values()

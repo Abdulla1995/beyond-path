@@ -12,6 +12,7 @@ from beyond_path.models import (
     AdvisorStatus,
     Background,
     LearningPath,
+    Level,
     NextUp,
     OrderCheck,
     PathChanges,
@@ -34,6 +35,7 @@ def compute_progress(
     today: date,
     studied: StudiedMinutes | None = None,
     recent: list[tuple[int, str, datetime]] | None = None,
+    done_levels: dict[int, dict[str, Level]] | None = None,
 ) -> ProgressReport:
     """Ticked topics count fully; logged sessions count toward the topic they were for."""
     studied = studied or {}
@@ -43,7 +45,15 @@ def compute_progress(
     next_up: NextUp | None = None
 
     for step in path.steps:
-        ticked = done.get(step.skill_id, {})
+        # A tick counts only if it was made at this step's level or higher: generic topics
+        # share titles across levels, and beginner "Basics" don't cover intermediate ones.
+        levels = (done_levels or {}).get(step.skill_id, {})
+        ticked_any = done.get(step.skill_id, {})
+        ticked = {
+            title: at
+            for title, at in ticked_any.items()
+            if title not in levels or levels[title].rank >= step.to_level.rank
+        }
         logged = studied.get(step.skill_id, {})
         step_left = 0.0
         done_titles: list[str] = []
@@ -52,6 +62,9 @@ def compute_progress(
             total = _sessions(topic.hours, minutes)
             spent = logged.get(topic.title, (0, None))[0] / 60
             finished = topic.title in ticked or spent >= topic.hours
+            ticked_at = ticked_any.get(topic.title)
+            earlier = ticked_at is not None and ticked_at < path.created_at
+            too_low = topic.title in ticked_any and topic.title not in ticked
             left = 0.0 if finished else topic.hours - spent
             sessions_done = total if finished else min(total, int(spent * 60 // minutes))
             topics.append(
@@ -61,6 +74,8 @@ def compute_progress(
                     sessions_total=total,
                     sessions_logged=int(spent * 60 // minutes),
                     done=finished,
+                    earlier=earlier,
+                    earlier_level=levels.get(topic.title) if too_low else None,
                 )
             )
             hours_done += topic.hours - left
@@ -130,7 +145,12 @@ def compute_progress(
     )
 
 
-def diff_paths(old: LearningPath | None, new: LearningPath, done: DoneTopics) -> PathChanges | None:
+def diff_paths(
+    old: LearningPath | None,
+    new: LearningPath,
+    done: DoneTopics,
+    done_levels: dict[int, dict[str, Level]] | None = None,
+) -> PathChanges | None:
     """Compare a rebuilt path with the previous one; None for a first path."""
     if old is None:
         return None
@@ -141,6 +161,7 @@ def diff_paths(old: LearningPath | None, new: LearningPath, done: DoneTopics) ->
         for step in new.steps
         for topic in step.topics
         if topic.title in done.get(step.skill_id, {})
+        and _level_ok(done_levels, step.skill_id, topic.title, step.to_level)
     )
     return PathChanges(
         kept=[name for sid, name in new_ids.items() if sid in old_ids],
@@ -253,3 +274,10 @@ def _rule_argument(
             "Doing them in order usually makes this one faster."
         )
     return f"{reason} If you already know “{topic}”, tick it anyway: it's your call."
+
+
+def _level_ok(
+    levels: dict[int, dict[str, Level]] | None, skill_id: int, title: str, needed: Level
+) -> bool:
+    level = (levels or {}).get(skill_id, {}).get(title)
+    return level is None or level.rank >= needed.rank

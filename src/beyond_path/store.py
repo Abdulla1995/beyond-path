@@ -12,7 +12,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from beyond_path.advisor import GoalSuggestion
-from beyond_path.models import GapReport, LearningPath, Profile, ProfileIn, ProfileSkill
+from beyond_path.models import (
+    GapReport,
+    LearningPath,
+    Level,
+    Profile,
+    ProfileIn,
+    ProfileSkill,
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS profiles (
@@ -54,6 +61,7 @@ CREATE TABLE IF NOT EXISTS progress (
     skill_id    INTEGER NOT NULL,
     topic       TEXT NOT NULL,
     done_at     TEXT NOT NULL,
+    level       TEXT,
     PRIMARY KEY (profile_id, skill_id, topic)
 );
 """
@@ -69,6 +77,10 @@ class ProfileStore:
             for column in ("last_path", "ai_suggestion", "ai_key"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE profiles ADD COLUMN {column} TEXT")
+            # Ticks made before levels were recorded have no level (treated as beginner).
+            progress_columns = {row["name"] for row in conn.execute("PRAGMA table_info(progress)")}
+            if "level" not in progress_columns:
+                conn.execute("ALTER TABLE progress ADD COLUMN level TEXT")
             # Before the session log, time was one total per topic: keep it as one session.
             tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master")}
             if "study_time" in tables:
@@ -136,14 +148,23 @@ class ProfileStore:
                 (path.model_dump_json(), _now(), profile_id),
             )
 
-    def set_topic(self, profile_id: str, skill_id: int, topic: str, done: bool) -> None:
-        """Mark a topic done or not done (D8); idempotent."""
+    def set_topic(
+        self,
+        profile_id: str,
+        skill_id: int,
+        topic: str,
+        done: bool,
+        level: Level | None = None,
+    ) -> None:
+        """Mark a topic done (at the step's target level) or not done (D8)."""
         with self._connect() as conn:
             if done:
                 conn.execute(
-                    "INSERT OR IGNORE INTO progress (profile_id, skill_id, topic, done_at)"
-                    " VALUES (?, ?, ?, ?)",
-                    (profile_id, skill_id, topic, _now()),
+                    "INSERT INTO progress (profile_id, skill_id, topic, done_at, level)"
+                    " VALUES (?, ?, ?, ?, ?)"
+                    " ON CONFLICT (profile_id, skill_id, topic)"
+                    " DO UPDATE SET done_at = excluded.done_at, level = excluded.level",
+                    (profile_id, skill_id, topic, _now(), level.value if level else None),
                 )
             else:
                 # Unticking only removes the mark; logged study time is never deleted.
@@ -232,6 +253,18 @@ class ProfileStore:
                 row["done_at"]
             )
         return done
+
+    def done_levels(self, profile_id: str) -> dict[int, dict[str, Level]]:
+        """The level each ticked topic was finished at; unknown (older ticks) is beginner."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT skill_id, topic, level FROM progress WHERE profile_id = ?", (profile_id,)
+            ).fetchall()
+        levels: dict[int, dict[str, Level]] = {}
+        for row in rows:
+            level = Level(row["level"]) if row["level"] else Level.BEGINNER
+            levels.setdefault(row["skill_id"], {})[row["topic"]] = level
+        return levels
 
     def get(self, profile_id: str) -> Profile | None:
         with self._connect() as conn:

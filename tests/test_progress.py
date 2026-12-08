@@ -286,3 +286,50 @@ def test_ticked_topics_report_only_really_logged_sessions() -> None:
     assert (interfaces.done, interfaces.sessions_logged) == (True, 3)
     assert [r.topic for r in report.recent_sessions] == ["Interfaces", "Interfaces"]
     assert report.recent_sessions[0].step == "Golang"  # the other path's session doesn't count
+
+
+def test_ticks_count_only_at_the_level_they_were_made() -> None:
+    from beyond_path.models import Level
+
+    docker = DOCKER.model_copy(update={"to_level": Level.ADVANCED})
+    done = {13: {"Images": at(7), "Compose": at(7)}}
+    levels = {13: {"Images": Level.BEGINNER, "Compose": Level.EXPERT}}
+    report = compute_progress(path(docker), done, done_levels=levels, today=TODAY)
+    images, compose = report.steps[0].topics
+    assert (images.done, images.earlier_level) == (False, Level.BEGINNER)  # too low: not done
+    assert (compose.done, compose.earlier_level) == (True, None)  # expert covers advanced
+    assert report.next.topic == "Images"
+
+
+def test_ticks_from_before_the_path_are_marked_earlier() -> None:
+    done = {13: {"Images": datetime(2026, 11, 20, tzinfo=UTC), "Compose": at(8)}}
+    report = compute_progress(path(DOCKER), done, today=TODAY)  # path built on Dec 1
+    images, compose = report.steps[0].topics
+    assert images.earlier and not compose.earlier
+
+
+def test_old_ticks_without_a_level_count_as_beginner(tmp_path) -> None:
+    import sqlite3
+
+    from beyond_path.models import Level, ProfileIn
+    from beyond_path.store import ProfileStore
+
+    db = tmp_path / "p.db"
+    store = ProfileStore(db)
+    profile_id = store.create(ProfileIn(goal="DevOps engineer")).id
+    store.set_topic(profile_id, 1183, "Basics and setup", True)  # level unknown
+    store.set_topic(profile_id, 1183, "Core concepts", True, Level.INTERMEDIATE)
+    with sqlite3.connect(db) as conn:
+        stored = dict(conn.execute("SELECT topic, level FROM progress").fetchall())
+    assert stored == {"Basics and setup": None, "Core concepts": "intermediate"}
+    assert store.done_levels(profile_id) == {
+        1183: {"Basics and setup": Level.BEGINNER, "Core concepts": Level.INTERMEDIATE}
+    }
+
+
+def test_ticking_via_api_records_the_steps_level(client_with_path) -> None:
+    client, profile_id = client_with_path
+    url = f"/api/profiles/{profile_id}/progress"
+    topic = client.get(url).json()["next"]["topic"]
+    marked = client.put(url, json={"skill_id": 52, "topic": topic}).json()
+    assert marked["steps"][0]["done_topics"] == [topic]  # Golang advanced tick counts

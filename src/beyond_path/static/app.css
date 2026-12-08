@@ -267,3 +267,25 @@ td .tag.ai { margin-left: 6px; }
 }
 .hint.info::before { content: "ⓘ"; color: var(--accent); }
 .hint.warn-note::before { content: "⚠"; }
+
+/* Hour calculation */
+.calc { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+.calc .saving { color: var(--has); }
+.calc .added { color: var(--below); }
+.calc strong { color: var(--text); }
+.path-summary .calc { margin: 0 0 4px; }
+.why {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border);
+  font-size: 11px; color: var(--accent); cursor: help; vertical-align: 1px;
+}
+.why-tip {
+  display: none; position: absolute; z-index: 10; left: 0; top: 22px; width: max-content;
+  max-width: min(420px, 80vw); padding: 8px 10px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--border); color: var(--text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); font-size: 13px; line-height: 1.5; cursor: auto;
+}
+.why:hover .why-tip, .why:focus .why-tip, .why:focus-within .why-tip { display: block; }
+.why-line { display: block; }
+.why-tip .saving { color: var(--has); }
+.why-tip .added { color: var(--below); }
