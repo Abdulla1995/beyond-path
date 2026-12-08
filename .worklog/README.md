@@ -138,6 +138,34 @@ Copy the block below once per decision.
 - **Choice:** option 2. Steps come from the stored gap report: required skills first, parents before children in the graph, AI "recommended" skills last. Hours per level jump (beginner 20, intermediate +40, advanced +80, expert +160) are cut for transfer: a sibling skill in the graph (MySQL → PostgreSQL), another programming language for a language step, and long total experience. Each step splits into topics from a hand-written `topics.json` (generic basics / core / project otherwise). The LLM returns a tip per step and which topics the user already knows; those topics are halved. Hours become sessions of the user's daily minutes (default 20) and a finish date. The path is stored with the profile.
 - **Why:** estimates stay explainable and stable, and the path is complete without the LLM; the LLM adds what rules can't (e.g. "Go interfaces are implicit, unlike PHP's `implements`"), and it can only pick topics from our list, never invent steps or hours. Trade-off: hours are rough averages, not measured.
 - **Agent's role:** the agent proposed the split between rules and LLM and the hour table; I asked for Go-specific detail to appear here rather than in the gap analysis.
+- **Commits:** `ad33f07`
+- **Looking back:** 
+
+---
+
+### D8. Progress per topic, keyed by skill and topic so it survives path changes
+
+- **When:** day 5
+- **Area:** data, interface
+- **Context:** the brief asks "tell when a step is done, what comes next, and what happens if the path changes"; the example idea adds "still works after a day you missed".
+- **Options considered:** (1) a done flag per step, stored inside the saved path; (2) done topics in their own table keyed by (skill, topic), independent of any path version; (3) time-based tracking (minutes logged per session).
+- **Choice:** option 2, plus study time. Users log "+1 session" (their daily minutes) on the next topic or tick a topic outright; a topic is done when its time is used up or it's ticked, and a step when all its topics are. Time is stored in minutes, not sessions, so changing the daily minutes later keeps it right. Ticks and logged time are independent: unticking never deletes study time (a fully logged topic goes back to its last session), and "Undo" takes back an accidental session. A first version reset the time on untick; a user lost logged sessions with one accidental click, so it was changed. Progress is computed on read: percent, hours and sessions left, the next topic, and a finish date counted from today. Rebuilding the path compares it with the previous one and reports kept, added and removed steps plus how many done topics carried over; progress for removed skills stays stored and comes back if the skill returns. A missed day only moves the finish date, with a welcome-back note instead of a broken streak.
+- **Why:** keying by skill and topic (not by step position) is what makes progress survive re-analysis, skipped skills and new AI tips. Finish dates from today make missed days harmless by design. Trade-off: renaming a topic in `topics.json` drops its done mark.
+- **Agent's role:** the agent proposed keying progress by topic; I asked for the missed-day behaviour from the brief's ideas to be part of it. I removed a one-click "Mark done" button as redundant, then asked for session tracking after seeing 21-hour topics at 40 minutes a day, which gave no visible progress for weeks. The "+1 session" button read as jargon, so it became "I did today's 40 min", which turns into "You studied today" (by the learner's local date).
+- **Commits:** 
+- **Looking back:** 
+
+---
+
+### D9. An agent that argues about the order, then lets the user decide (extension)
+
+- **When:** day 5
+- **Area:** agent setup, interface
+- **Context:** users can tick any topic. Locking the order would hide real progress made elsewhere, but some steps really depend on others (Python before FastAPI). The brief suggests "an agent that argues with you about the order of the steps".
+- **Options considered:** (1) lock steps until their prerequisites are done; (2) no checks; (3) allow everything, but argue when a tick skips an unfinished prerequisite.
+- **Choice:** option 3. Only real dependencies count: an earlier step in the path whose skill is a graph ancestor of the ticked step's skill, and inside a step the first topic (basics, if not started) and the last one (the project, which needs the earlier topics). Middle topics stay free. The in-step rule was added after a user ticked "Hands-on practice project" first and nothing argued. The LLM writes a short argument for this person (their profile and experience); if it fails, a rule-based argument names the prerequisite and its progress. The user always gets "Tick it anyway" and "Keep the order".
+- **Why:** it guides without blocking, matches the brief's idea, and shows the agent doing visible work with a clean fallback. Trade-off: one extra click when someone skips ahead on purpose.
+- **Agent's role:** I asked whether the order should be forced; the agent argued against locking and proposed the soft warning. I asked for the AI argument with the final decision left to the user.
 - **Commits:** 
 - **Looking back:** 
 

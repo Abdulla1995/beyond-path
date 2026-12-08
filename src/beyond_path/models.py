@@ -175,6 +175,15 @@ class PathStep(BaseModel):
     tip: str | None = Field(None, description="AI tip for this person")
 
 
+class PathChanges(BaseModel):
+    """What changed since the previous path, and the progress that carried over (D8)."""
+
+    kept: list[str]
+    added: list[str]
+    removed: list[str]
+    carried_topics: int = Field(description="Done topics that still count in the new path")
+
+
 class LearningPath(BaseModel):
     goal: str
     minutes_per_day: int
@@ -187,6 +196,72 @@ class LearningPath(BaseModel):
     steps: list[PathStep]
     advisor: AdvisorStatus
     created_at: datetime
+    changes: PathChanges | None = None
+
+
+class TopicDone(BaseModel):
+    skill_id: int
+    topic: str = Field(min_length=1, max_length=200)
+    done: bool = True
+
+
+class TopicProgress(BaseModel):
+    title: str
+    sessions_done: int
+    sessions_total: int
+    done: bool
+
+
+class StepProgress(BaseModel):
+    skill_id: int
+    name: str
+    done_topics: list[str]
+    total_topics: int
+    hours_left: float
+    done: bool
+    topics: list[TopicProgress] = []
+
+
+class NextUp(BaseModel):
+    skill_id: int
+    step: str
+    topic: str
+    hours: float = Field(description="Hours left in this topic")
+    sessions: int = Field(description="Sessions left in this topic")
+    sessions_done: int = 0
+    sessions_total: int = 0
+
+
+class SessionDone(BaseModel):
+    """One study session; without a topic it counts toward the next one up."""
+
+    skill_id: int | None = None
+    topic: str | None = Field(None, max_length=200)
+    undo: bool = Field(False, description="Take back one session logged by mistake")
+
+
+class ProgressReport(BaseModel):
+    percent: int
+    hours_done: float
+    hours_left: float
+    sessions_left: int
+    finish_date: date = Field(
+        description="From today, one session a day: missed days never pile up"
+    )
+    steps: list[StepProgress]
+    next: NextUp | None
+    last_activity: datetime | None
+    last_session_at: datetime | None = Field(None, description="Last logged study session")
+    message: str | None = None
+
+
+class OrderCheck(BaseModel):
+    """Whether ticking a topic skips an unfinished prerequisite, and the argument (D9)."""
+
+    ok: bool
+    prerequisites: list[str] = []
+    argument: str | None = None
+    advisor: AdvisorStatus = AdvisorStatus.SKIPPED
 
 
 Profile.model_rebuild()

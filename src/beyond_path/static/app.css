@@ -210,3 +210,38 @@ tr.pending-skip td:not(.actions) { text-decoration: line-through; opacity: .5; }
 tr.pending-add td:not(.actions) { color: var(--accent); }
 .note-line + .note-line { margin-top: 0; }
 td .tag.ai { margin-left: 6px; }
+
+/* Progress check (D8) */
+.progress-box { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; }
+.progress-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; font-size: 14px; }
+.progress-row span { color: var(--muted); }
+.progress-bar { height: 8px; margin: 8px 0; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.progress-bar span { display: block; height: 100%; background: var(--has); transition: width .3s; }
+.progress-message { margin: 6px 0; font-size: 14px; }
+.next-up { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.next-up p { margin: 0; }
+.next-up .next-label { margin-right: 6px; }
+.next-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); font-weight: 600; }
+.topic-check { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: inherit; color: inherit; cursor: pointer; }
+.topic-check input { width: auto; }
+.topics li.done .topic-check span { text-decoration: line-through; color: var(--muted); }
+.step.done { border-color: var(--has); }
+.step.done .step-num { background: var(--has); }
+@media (prefers-reduced-motion: reduce) { .progress-bar span { transition: none; } }
+.session-actions { display: inline-flex; align-items: center; gap: 12px; }
+
+/* Order argument (D9) */
+.order-argument {
+  margin: 6px 0 10px; padding: 10px 12px; border-radius: 8px; list-style: none;
+  background: var(--warn-bg); color: var(--warn-text); font-size: 14px;
+}
+.order-argument p { margin: 0 0 6px; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.card-head h2 { margin-bottom: 12px; }
+.card-head .link { font-size: 13px; }
+.step { scroll-margin-top: 16px; }
+.studied { color: var(--has); font-weight: 600; }
+.complete { margin-top: 10px; }
+.complete p { margin: 0 0 6px; }

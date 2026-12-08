@@ -11,7 +11,14 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 
-from beyond_path.advisor import GoalSuggestion, PathTips, SkillAdvisor, SkillMatch, StepDraft
+from beyond_path.advisor import (
+    GoalSuggestion,
+    OrderArgument,
+    PathTips,
+    SkillAdvisor,
+    SkillMatch,
+    StepDraft,
+)
 from beyond_path.models import Background, GoalTemplate, ProfileSkill
 
 type ProfileKey = tuple[tuple[int | None, str, str, float], ...]
@@ -47,9 +54,9 @@ class CachedAdvisor:
         self._max = max_entries
         self._ttl = ttl
         self._clock = clock
-        self._cache: OrderedDict[Hashable, tuple[float, GoalSuggestion | SkillMatch | PathTips]] = (
-            OrderedDict()
-        )
+        self._cache: OrderedDict[
+            Hashable, tuple[float, GoalSuggestion | SkillMatch | PathTips | OrderArgument]
+        ] = OrderedDict()
         self._lock = threading.Lock()
 
     def suggest(
@@ -82,6 +89,21 @@ class CachedAdvisor:
         if (hit := self._get(key)) is not None:
             return hit
         return self._put(key, self._inner.plan_tips(goal, steps, profile, background))
+
+    def argue_order(
+        self,
+        goal: str,
+        step: str,
+        topic: str,
+        prerequisites: list[str],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> OrderArgument:
+        key = ("order", *goal_key(goal, profile, background), step, topic, tuple(prerequisites))
+        if (hit := self._get(key)) is not None:
+            return hit
+        answer = self._inner.argue_order(goal, step, topic, prerequisites, profile, background)
+        return self._put(key, answer)
 
     def forget(
         self, goal: str, profile: list[ProfileSkill], background: Background | None = None
@@ -155,3 +177,14 @@ class PinnedAdvisor:
         background: Background | None = None,
     ) -> PathTips:
         return self._inner.plan_tips(goal, steps, profile, background)
+
+    def argue_order(
+        self,
+        goal: str,
+        step: str,
+        topic: str,
+        prerequisites: list[str],
+        profile: list[ProfileSkill],
+        background: Background | None = None,
+    ) -> OrderArgument:
+        return self._inner.argue_order(goal, step, topic, prerequisites, profile, background)

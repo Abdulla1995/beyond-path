@@ -236,6 +236,16 @@ const STATUS_LABEL = {
 };
 const SOURCE_LABEL = { template: "your goal", ai: "AI", user: "you" };
 
+// The gap analysis can be folded away once you're working on your path, and opened
+// again any time to reorganise it.
+function setGapCollapsed(collapsed) {
+  $("gap-body").hidden = collapsed;
+  const toggle = $("toggle-gap");
+  toggle.hidden = false;
+  toggle.textContent = collapsed ? "Show details" : "Hide details";
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+}
+
 function renderGap(report) {
   const notes = [];
   if (report.message) notes.push(report.message);
@@ -369,6 +379,7 @@ function notePending(key, on = true) {
 function noteProfileChange() {
   const shown = !$("gap-add").hidden || $("gap-result").childElementCount > 0;
   if (!shown) return;
+  setGapCollapsed(false);
   clearPending();
   $("pending-adds").replaceChildren();
   $("gap-result").replaceChildren();
@@ -460,7 +471,7 @@ function showPathCard(report, path) {
   $("path-card").hidden = !report.in_scope || report.items.length === 0;
   if (path) {
     $("minutes").value = path.minutes_per_day;
-    return renderPath(path);
+    return loadProgress(path);
   }
   $("path-result").replaceChildren();
   pathBanner("info", hasSteps
@@ -468,33 +479,238 @@ function showPathCard(report, path) {
     : "Nothing left to learn for this goal. Nice!");
 }
 
-function renderPath(path) {
+// ---------- Progress check (D8) ----------
+
+const view = { path: null, progress: null, open: new Set(), lastSession: null, currentStep: null };
+
+async function loadProgress(path) {
+  view.path = path;
+  view.lastSession = null;
+  try {
+    view.progress = await api(`/api/profiles/${profile.id}/progress`);
+  } catch {
+    view.progress = null;
+  }
+  openCurrentStep();
+  renderPath();
+}
+
+function scrollToCurrentStep() {
+  const current = view.progress?.next?.skill_id;
+  const target = current !== undefined ? document.querySelector(`[data-step="${current}"]`) : null;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  (target ?? $("path-card")).scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+}
+
+// Keep the step you're learning now expanded: on load, and when "Next up" moves on.
+function openCurrentStep() {
+  const current = view.progress?.next?.skill_id;
+  if (current !== undefined && current !== view.currentStep) {
+    view.open.add(current);
+    view.currentStep = current;
+  }
+}
+
+// One study session of the daily minutes, counted on the next topic. The topic is
+// remembered so an accidental click can be undone even if the session finished it.
+async function logSession({ undo = false } = {}) {
+  const target = undo ? view.lastSession : view.progress?.next;
+  if (!target) return;
+  try {
+    view.progress = await api(`/api/profiles/${profile.id}/progress/sessions`, {
+      method: "POST",
+      body: JSON.stringify({ skill_id: target.skill_id, topic: target.topic, undo }),
+    });
+    view.lastSession = undo ? null : { skill_id: target.skill_id, topic: target.topic };
+    openCurrentStep();
+    renderPath();
+  } catch (err) {
+    pathBanner("warn", err.message);
+  }
+}
+
+// Ticking ahead of an unfinished prerequisite gets an argument first (D9);
+// the user always decides.
+async function onTopicToggle(box, skillId, topic) {
+  const done = box.checked;
+  document.querySelector(".order-argument")?.remove();
+  if (!done) return markTopic(skillId, topic, false);
+  box.checked = false;
+  box.disabled = true;
+  try {
+    const check = await api(`/api/profiles/${profile.id}/progress/check-order`, {
+      method: "POST",
+      body: JSON.stringify({ skill_id: skillId, topic }),
+    });
+    if (check.ok) return markTopic(skillId, topic, true);
+    showOrderArgument(box.closest("li"), check, () => markTopic(skillId, topic, true));
+  } catch (err) {
+    pathBanner("warn", err.message);
+  } finally {
+    box.disabled = false;
+  }
+}
+
+function showOrderArgument(topicItem, check, tickAnyway) {
+  const box = el("li", { class: "order-argument", role: "alertdialog", "aria-live": "polite" },
+    el("p", {},
+      el("strong", {}, `Before you skip ahead: ${check.prerequisites.join(", ")} ` +
+        `${check.prerequisites.length === 1 ? "isn't" : "aren't"} done yet.`)),
+    el("p", {}, check.advisor === "used" ? el("span", { class: "tag ai" }, "AI") : null,
+      check.advisor === "used" ? " " : null, check.argument),
+    el("div", { class: "order-actions" },
+      el("button", { type: "button", class: "primary", onclick: () => box.remove() }, "Keep the order"),
+      el("button", { type: "button", onclick: () => { box.remove(); tickAnyway(); } }, "Tick it anyway")));
+  topicItem.after(box);
+  box.querySelector("button").focus();
+}
+
+async function markTopic(skillId, topic, done) {
+  view.lastSession = null;
+  try {
+    view.progress = await api(`/api/profiles/${profile.id}/progress`, {
+      method: "PUT",
+      body: JSON.stringify({ skill_id: skillId, topic, done }),
+    });
+    openCurrentStep();
+    renderPath();
+  } catch (err) {
+    pathBanner("warn", err.message);
+  }
+}
+
+const sameDay = (a, b) => a.toDateString() === b.toDateString();
+
+function renderProgress(progress) {
+  if (!progress) return null;
+  const next = progress.next;
+  const minutes = view.path.minutes_per_day;
+  // "Today" is the learner's own date, not the server's.
+  const studiedToday = progress.last_session_at && sameDay(new Date(progress.last_session_at), new Date());
+  const undo = view.lastSession
+    ? el("button", { type: "button", class: "link", title: "Take back the last session",
+                     onclick: () => logSession({ undo: true }) }, "Undo")
+    : null;
+
+  return el("div", { class: "progress-box" },
+    el("div", { class: "progress-row" },
+      el("strong", {}, `${progress.percent}% done`),
+      next
+        ? el("span", {}, `${hoursText(progress.hours_left)} left · ${progress.sessions_left} sessions · ` +
+            `finish around ${dateText(progress.finish_date)}`)
+        : null),
+    el("div", { class: "progress-bar", role: "progressbar", "aria-valuenow": String(progress.percent),
+                "aria-valuemin": "0", "aria-valuemax": "100" },
+      el("span", { style: `width: ${progress.percent}%` })),
+    progress.message && next ? el("p", { class: "progress-message" }, progress.message) : null,
+    next
+      ? el("div", { class: "next-up" },
+          el("p", {},
+            el("span", { class: "next-label" }, "Next up"), ` ${next.step}: ${next.topic}`,
+            el("span", { class: "topic-time" },
+              ` · session ${Math.min(next.sessions_done + 1, next.sessions_total)} of ${next.sessions_total}`)),
+          studiedToday
+            ? el("span", { class: "session-actions" },
+                el("span", { class: "studied" }, "✓ You studied today"), undo,
+                el("button", { type: "button", class: "link", onclick: () => logSession() },
+                  "Log another session"))
+            : el("span", { class: "session-actions" }, undo,
+                el("button", { type: "button", class: "primary", onclick: () => logSession() },
+                  `✓ I did today's ${minutes} min`)))
+      : renderComplete());
+}
+
+// Finishing the path: celebrate, then offer the natural next moves.
+function renderComplete() {
+  return el("div", { class: "complete" },
+    el("p", {}, el("strong", {}, "🎉 Path complete!"),
+      ` You've finished every step toward “${view.path.goal}”.`),
+    el("p", { class: "hint" },
+      "Run the analysis again to confirm your new levels, add a recommended skill, or set your next goal."),
+    el("div", { class: "order-actions" },
+      el("button", { type: "button", class: "primary", onclick: reviewGap }, "Review my gap analysis"),
+      el("button", { type: "button", onclick: newGoal }, "Set a new goal")));
+}
+
+function reviewGap() {
+  setGapCollapsed(false);
+  $("gap-h").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function newGoal() {
+  $("goal").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("goal").focus();
+  $("goal").select();
+}
+
+function topicTime(topic, tp) {
+  if (!tp) return hoursText(topic.hours);
+  const sessions = tp.sessions_done ? `${tp.sessions_done}/${tp.sessions_total}` : `${tp.sessions_total}`;
+  return `${hoursText(topic.hours)} · ${sessions} sessions`;
+}
+
+function renderChanges(changes) {
+  if (!changes) return null;
+  const parts = [
+    changes.kept.length ? `kept ${changes.kept.join(", ")}` : null,
+    changes.added.length ? `added ${changes.added.join(", ")}` : null,
+    changes.removed.length ? `removed ${changes.removed.join(", ")}` : null,
+  ].filter(Boolean);
+  const carried = changes.carried_topics
+    ? ` Your ${changes.carried_topics} finished topic${changes.carried_topics === 1 ? "" : "s"} still count.`
+    : "";
+  return el("p", { class: "banner info" }, `Path updated: ${parts.join("; ")}.${carried}`);
+}
+
+function renderPath(path = view.path) {
+  view.path = path;
+  const progress = view.progress;
+  const stepProgress = new Map((progress?.steps ?? []).map((s) => [s.skill_id, s]));
   pathBanner(path.advisor === "unavailable" ? "warn" : "",
     path.advisor === "unavailable" ? "AI tips are unavailable, so this is the standard path." : "");
-  const stepItem = (step, index) =>
-    el("li", { class: "step" },
+
+  const stepItem = (step, index) => {
+    const sp = stepProgress.get(step.skill_id);
+    const doneTopics = new Set(sp?.done_topics ?? []);
+    const topicProgress = new Map((sp?.topics ?? []).map((t) => [t.title, t]));
+    const details = el("details", { ontoggle: (e) => {
+        if (e.currentTarget.open) view.open.add(step.skill_id);
+        else view.open.delete(step.skill_id);
+      } },
+      el("summary", {}, `${step.topics.length} topics`),
+      el("ul", { class: "topics" }, step.topics.map((t) => {
+        const done = doneTopics.has(t.title);
+        return el("li", { class: [t.familiar ? "familiar" : "", done ? "done" : ""].join(" ").trim() || null },
+          el("label", { class: "topic-check" },
+            el("input", { type: "checkbox", checked: done,
+                          onchange: (e) => onTopicToggle(e.currentTarget, step.skill_id, t.title) }),
+            el("span", {}, t.title)),
+          el("span", { class: "topic-time" }, topicTime(t, topicProgress.get(t.title))),
+          t.note ? el("div", { class: "note-line" }, t.note) : null);
+      })));
+    details.open = view.open.has(step.skill_id);
+    return el("li", { class: sp?.done ? "step done" : "step", "data-step": String(step.skill_id) },
       el("div", { class: "step-head" },
-        el("span", { class: "step-num" }, String(index + 1)),
+        el("span", { class: "step-num" }, sp?.done ? "✓" : String(index + 1)),
         el("span", { class: "step-name" }, step.name),
         el("span", { class: "step-level" }, `${step.from_level ?? "new"} → ${step.to_level}`),
-        el("span", { class: "step-time" }, `${hoursText(step.hours)} · ${step.sessions} sessions`)),
+        el("span", { class: "step-time" },
+          sp ? `${sp.done_topics.length}/${sp.total_topics} topics · ${hoursText(sp.hours_left)} left`
+             : `${hoursText(step.hours)} · ${step.sessions} sessions`)),
       step.fast_track ? el("p", { class: "step-note" }, step.fast_track) : null,
       step.tip ? el("p", { class: "step-tip" }, el("span", { class: "tag ai" }, "AI tip"), " ", step.tip) : null,
-      el("details", {},
-        el("summary", {}, `${step.topics.length} topics`),
-        el("ul", { class: "topics" }, step.topics.map((t) =>
-          el("li", { class: t.familiar ? "familiar" : null },
-            el("span", {}, t.title),
-            el("span", { class: "topic-time" }, hoursText(t.hours)),
-            t.note ? el("div", { class: "note-line" }, t.note) : null)))));
+      details);
+  };
 
   $("path-result").replaceChildren(...[
+    renderChanges(path.changes),
     el("p", { class: "path-summary" },
       el("strong", {}, `${hoursText(path.required_hours)} · ${path.required_sessions} sessions of ${path.minutes_per_day} min`),
-      ` · ready around ${dateText(path.finish_date)} with one session a day.`),
+      ` in total, one session a day.`),
     path.already_known.length
       ? el("p", { class: "hint" }, `Skipped because you likely know them: ${path.already_known.join(", ")}.`)
       : null,
+    renderProgress(progress),
     el("ol", { class: "steps" }, path.steps.map(stepItem)),
   ].filter(Boolean));
 }
@@ -509,7 +725,7 @@ async function buildPath() {
     el("p", { class: "summary loading" }, "Ordering your steps and estimating time… AI tips can take a few seconds."));
   try {
     const params = new URLSearchParams({ minutes_per_day: Number($("minutes").value) || 20 });
-    renderPath(await api(`/api/profiles/${profile.id}/path?${params}`, { method: "POST" }));
+    await loadProgress(await api(`/api/profiles/${profile.id}/path?${params}`, { method: "POST" }));
   } catch (err) {
     $("path-result").replaceChildren();
     pathBanner("warn", err.message);
@@ -564,7 +780,9 @@ async function loadProfile() {
     renderSkills();
     if (saved.last_report) {
       renderGap(saved.last_report);
-      showPathCard(saved.last_report, saved.last_path);
+      if (saved.last_path) setGapCollapsed(true);
+      await showPathCard(saved.last_report, saved.last_path);
+      if (saved.last_path) scrollToCurrentStep();
     }
     $("save-status").textContent = "Profile loaded.";
   } catch {
@@ -581,6 +799,7 @@ async function analyze({ refreshAi = false, updating = false } = {}) {
   $("analyze").disabled = true;
   $("analyze").textContent = "Analyzing…";
   // Clear the previous result so stale rows never look like the new answer.
+  setGapCollapsed(false);
   clearPending();
   $("pending-adds").replaceChildren();
   banner("info", "");
@@ -631,6 +850,7 @@ $("analyze").addEventListener("click", () => analyze());
 for (const id of ["total-years", "experience"]) $(id).addEventListener("input", noteProfileChange);
 $("build-path").addEventListener("click", buildPath);
 $("apply-changes").addEventListener("click", () => analyze({ updating: true }));
+$("toggle-gap").addEventListener("click", () => setGapCollapsed(!$("gap-body").hidden));
 $("new-profile").addEventListener("click", () => {
   if (!confirm("Start a new, empty profile? Your current one stays saved at its link.")) return;
   remembered.clear();

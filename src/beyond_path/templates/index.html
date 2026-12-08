@@ -51,19 +51,24 @@
   </section>
 
   <section class="card" aria-labelledby="gap-h">
-    <h2 id="gap-h">2. Gap analysis</h2>
+    <div class="card-head">
+      <h2 id="gap-h">2. Gap analysis</h2>
+      <button id="toggle-gap" type="button" class="link" aria-controls="gap-body" aria-expanded="true" hidden>Hide details</button>
+    </div>
     <div class="row save-row">
       <button id="analyze" type="button" class="primary">Analyze gaps</button>
       <span id="save-status" class="hint" role="status"></span>
       <button id="new-profile" type="button" class="link">Start a new profile</button>
     </div>
-    <div id="gap-banner" class="banner" hidden></div>
-    <div id="gap-result"></div>
-    <div id="gap-add" hidden>
-      <h3>Want to learn something else too?</h3>
-      <p class="hint">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
-      <div class="picker" id="goal-picker"></div>
-      <div id="pending-adds" class="skipped"></div>
+    <div id="gap-body">
+      <div id="gap-banner" class="banner" hidden></div>
+      <div id="gap-result"></div>
+      <div id="gap-add" hidden>
+        <h3>Want to learn something else too?</h3>
+        <p class="hint">Add any extra skill you'd like in your path. Use ✕ in the table to drop skills you don't need.</p>
+        <div class="picker" id="goal-picker"></div>
+        <div id="pending-adds" class="skipped"></div>
+      </div>
     </div>
     <div id="pending-bar" class="pending-bar" role="status" hidden>
       <span id="pending-text"></span>

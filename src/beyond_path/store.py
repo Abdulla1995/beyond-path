@@ -39,6 +39,23 @@ CREATE TABLE IF NOT EXISTS profile_skills (
     years       REAL NOT NULL,
     PRIMARY KEY (profile_id, position)
 );
+CREATE TABLE IF NOT EXISTS study_sessions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    skill_id    INTEGER NOT NULL,
+    topic       TEXT NOT NULL,
+    minutes     INTEGER NOT NULL CHECK (minutes > 0),
+    logged_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS study_sessions_topic
+    ON study_sessions (profile_id, skill_id, topic, logged_at);
+CREATE TABLE IF NOT EXISTS progress (
+    profile_id  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+    skill_id    INTEGER NOT NULL,
+    topic       TEXT NOT NULL,
+    done_at     TEXT NOT NULL,
+    PRIMARY KEY (profile_id, skill_id, topic)
+);
 """
 
 
@@ -52,6 +69,15 @@ class ProfileStore:
             for column in ("last_path", "ai_suggestion", "ai_key"):
                 if column not in columns:
                     conn.execute(f"ALTER TABLE profiles ADD COLUMN {column} TEXT")
+            # Before the session log, time was one total per topic: keep it as one session.
+            tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master")}
+            if "study_time" in tables:
+                conn.execute(
+                    "INSERT INTO study_sessions (profile_id, skill_id, topic, minutes, logged_at)"
+                    " SELECT profile_id, skill_id, topic, minutes, updated_at FROM study_time"
+                    " WHERE minutes > 0"
+                )
+                conn.execute("DROP TABLE study_time")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -109,6 +135,93 @@ class ProfileStore:
                 "UPDATE profiles SET last_path = ?, updated_at = ? WHERE id = ?",
                 (path.model_dump_json(), _now(), profile_id),
             )
+
+    def set_topic(self, profile_id: str, skill_id: int, topic: str, done: bool) -> None:
+        """Mark a topic done or not done (D8); idempotent."""
+        with self._connect() as conn:
+            if done:
+                conn.execute(
+                    "INSERT OR IGNORE INTO progress (profile_id, skill_id, topic, done_at)"
+                    " VALUES (?, ?, ?, ?)",
+                    (profile_id, skill_id, topic, _now()),
+                )
+            else:
+                # Unticking only removes the mark; logged study time is never deleted.
+                conn.execute(
+                    "DELETE FROM progress WHERE profile_id = ? AND skill_id = ? AND topic = ?",
+                    (profile_id, skill_id, topic),
+                )
+
+    def add_session(
+        self,
+        profile_id: str,
+        skill_id: int,
+        topic: str,
+        minutes: int,
+        at: datetime | None = None,
+    ) -> None:
+        """Log one study session for a topic (D8)."""
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO study_sessions (profile_id, skill_id, topic, minutes, logged_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (profile_id, skill_id, topic, minutes, (at or datetime.now(UTC)).isoformat()),
+            )
+
+    def undo_session(self, profile_id: str, skill_id: int, topic: str) -> bool:
+        """Remove the latest session of a topic; False if there was none."""
+        with self._connect() as conn:
+            deleted = conn.execute(
+                "DELETE FROM study_sessions WHERE id = ("
+                " SELECT id FROM study_sessions"
+                " WHERE profile_id = ? AND skill_id = ? AND topic = ?"
+                " ORDER BY logged_at DESC, id DESC LIMIT 1)",
+                (profile_id, skill_id, topic),
+            )
+            return deleted.rowcount > 0
+
+    def cap_minutes(self, profile_id: str, skill_id: int, topic: str, minutes: int) -> None:
+        """Drop the latest sessions of a topic until its time is at most `minutes`."""
+        while self._topic_minutes(profile_id, skill_id, topic) > minutes:
+            if not self.undo_session(profile_id, skill_id, topic):
+                break
+
+    def _topic_minutes(self, profile_id: str, skill_id: int, topic: str) -> int:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(SUM(minutes), 0) AS total FROM study_sessions"
+                " WHERE profile_id = ? AND skill_id = ? AND topic = ?",
+                (profile_id, skill_id, topic),
+            ).fetchone()
+        return row["total"]
+
+    def studied_minutes(self, profile_id: str) -> dict[int, dict[str, tuple[int, datetime]]]:
+        """Skill id → topic → (total minutes, time of the latest session)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT skill_id, topic, SUM(minutes) AS minutes, MAX(logged_at) AS last"
+                " FROM study_sessions WHERE profile_id = ? GROUP BY skill_id, topic",
+                (profile_id,),
+            ).fetchall()
+        studied: dict[int, dict[str, tuple[int, datetime]]] = {}
+        for row in rows:
+            studied.setdefault(row["skill_id"], {})[row["topic"]] = (
+                row["minutes"],
+                datetime.fromisoformat(row["last"]),
+            )
+        return studied
+
+    def done_topics(self, profile_id: str) -> dict[int, dict[str, datetime]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT skill_id, topic, done_at FROM progress WHERE profile_id = ?", (profile_id,)
+            ).fetchall()
+        done: dict[int, dict[str, datetime]] = {}
+        for row in rows:
+            done.setdefault(row["skill_id"], {})[row["topic"]] = datetime.fromisoformat(
+                row["done_at"]
+            )
+        return done
 
     def get(self, profile_id: str) -> Profile | None:
         with self._connect() as conn:

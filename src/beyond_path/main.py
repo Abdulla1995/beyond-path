@@ -1,4 +1,6 @@
+import math
 import os
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -19,11 +21,16 @@ from beyond_path.models import (
     GapReport,
     LearningPath,
     Level,
+    OrderCheck,
     Profile,
     ProfileIn,
+    ProgressReport,
+    SessionDone,
     SkillSearchResult,
+    TopicDone,
 )
 from beyond_path.planner import build_path, load_topics
+from beyond_path.progress import check_order, compute_progress, diff_paths
 from beyond_path.skill_graph import SkillGraph
 from beyond_path.skill_search import search
 from beyond_path.store import ProfileStore
@@ -165,10 +172,99 @@ def create_app(
             background=Background(total_years=profile.total_years, experience=profile.experience),
             minutes_per_day=minutes_per_day,
         )
+        path.changes = diff_paths(profile.last_path, path, state.store.done_topics(profile_id))
         state.store.save_path(profile_id, path)
         return path
 
+    @app.get("/api/profiles/{profile_id}/progress")
+    def get_progress(profile_id: str, request: Request) -> ProgressReport:
+        """What's done, what's next and when you'll finish, counted from today (D8)."""
+        state = request.app.state
+        path = _path_of(_found(state.store.get(profile_id)))
+        return _progress(state, profile_id, path)
+
+    @app.put("/api/profiles/{profile_id}/progress")
+    def mark_topic(profile_id: str, body: TopicDone, request: Request) -> ProgressReport:
+        state = request.app.state
+        path = _path_of(_found(state.store.get(profile_id)))
+        step = next((s for s in path.steps if s.skill_id == body.skill_id), None)
+        if step is None or body.topic not in {t.title for t in step.topics}:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That topic isn't in your path."
+            )
+        state.store.set_topic(profile_id, body.skill_id, body.topic, body.done)
+        if not body.done:
+            # A topic whose time is fully logged would stay done by time alone,
+            # so unticking it goes back to its last session.
+            topic = next(t for t in step.topics if t.title == body.topic)
+            sessions = math.ceil(round(topic.hours * 60, 6) / path.minutes_per_day)
+            last_session = (sessions - 1) * path.minutes_per_day
+            state.store.cap_minutes(profile_id, body.skill_id, body.topic, last_session)
+        return _progress(state, profile_id, path)
+
+    @app.post("/api/profiles/{profile_id}/progress/check-order")
+    def check_topic_order(profile_id: str, body: TopicDone, request: Request) -> OrderCheck:
+        """Before ticking: does this skip an unfinished prerequisite? If so, argue (D9)."""
+        state = request.app.state
+        profile = _found(state.store.get(profile_id))
+        path = _path_of(profile)
+        if not any(s.skill_id == body.skill_id for s in path.steps):
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That topic isn't in your path."
+            )
+        return check_order(
+            path,
+            _progress(state, profile_id, path),
+            body.skill_id,
+            body.topic,
+            graph=state.graph,
+            advisor=state.advisor,
+            profile=profile.skills,
+            background=Background(total_years=profile.total_years, experience=profile.experience),
+        )
+
+    @app.post("/api/profiles/{profile_id}/progress/sessions")
+    def log_session(profile_id: str, body: SessionDone, request: Request) -> ProgressReport:
+        """Log one session of the user's daily minutes, by default on the next topic (D8)."""
+        state = request.app.state
+        path = _path_of(_found(state.store.get(profile_id)))
+        skill_id, topic = body.skill_id, body.topic
+        if topic is None:
+            current = _progress(state, profile_id, path).next
+            if current is None:
+                raise HTTPException(status.HTTP_409_CONFLICT, detail="Your path is complete.")
+            skill_id, topic = current.skill_id, current.topic
+        step = next((s for s in path.steps if s.skill_id == skill_id), None)
+        if step is None or topic not in {t.title for t in step.topics}:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That topic isn't in your path."
+            )
+        if body.undo:
+            state.store.undo_session(profile_id, skill_id, topic)
+        else:
+            state.store.add_session(profile_id, skill_id, topic, path.minutes_per_day)
+        return _progress(state, profile_id, path)
+
     return app
+
+
+def _progress(state: State, profile_id: str, path: LearningPath) -> ProgressReport:
+    return compute_progress(
+        path,
+        state.store.done_topics(profile_id),
+        studied=state.store.studied_minutes(profile_id),
+        today=_today(),
+    )
+
+
+def _path_of(profile: Profile) -> LearningPath:
+    if profile.last_path is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="Build your learning path first.")
+    return profile.last_path
+
+
+def _today() -> date:
+    return datetime.now(UTC).date()
 
 
 def _found(profile: Profile | None) -> Profile:
